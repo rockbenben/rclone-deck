@@ -311,6 +311,9 @@ jobs:
           '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -LiteralPath $cfg -Encoding utf8
           npm exec -- tauri build --config $cfg -- --locked
 
+      - name: Test installer busy-file guard
+        run: node --test tools/installer-guard.test.mjs
+
       - name: 传安装包
         uses: actions/upload-artifact@v7
         with:
@@ -405,6 +408,10 @@ jobs:
           updaterJsonPreferNsis: true
           args: --target ${{ matrix.target }} -- --locked
           prerelease: false
+
+      - name: Test installer busy-file guard
+        if: runner.os == 'Windows'
+        run: node --test tools/installer-guard.test.mjs
 
       - name: Verify the packaged version
         shell: bash

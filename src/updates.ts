@@ -1,6 +1,7 @@
 import { getVersion } from '@tauri-apps/api/app';
 import { useSyncExternalStore } from 'react';
 
+import { rcdStatus, reserveUpdateInstallation } from './api';
 import { errNote, plainNote } from './errors';
 import { readStored, writeStored } from './prefs';
 import type { ShortNote } from './types';
@@ -145,6 +146,22 @@ export function setAuto(on: boolean): void {
   if (on) void checkForUpdate(true);
 }
 
+// Reserve the handoff before asking native status, so an operation cannot slip between
+// checking the backend's actual scope locks and the install call. If the answer is
+// unavailable we fail closed; a non-configured backend reports zero locks normally.
+async function reserveIdleInstallation(): Promise<(() => void) | null> {
+  const release = reserveUpdateInstallation();
+  if (release === null) return null;
+  try {
+    if ((await rcdStatus()).activeCount === 0) return release;
+  } catch (error) {
+    release();
+    throw error;
+  }
+  release();
+  return null;
+}
+
 /**
  * 下载并装上。**只有人按了才走这一条。**
  *
@@ -156,7 +173,14 @@ export async function downloadAndInstall(): Promise<void> {
   const confirmedVersion = state.version;
   set({ downloading: true, downloaded: 0, total: null, note: null, error: null });
   let update: import('@tauri-apps/plugin-updater').Update | null = null;
+  let releaseInstall: (() => void) | null = null;
   try {
+    const initialReservation = await reserveIdleInstallation();
+    if (initialReservation === null) {
+      set({ downloading: false, note: plainNote('上一件事还没跑完') });
+      return;
+    }
+    initialReservation(); // Downloading alone need not prevent file operations.
     const { check } = await import('@tauri-apps/plugin-updater');
     update = await check();
     if (update === null) {
@@ -183,6 +207,11 @@ export async function downloadAndInstall(): Promise<void> {
       }
       set({ downloaded, total });
     });
+    releaseInstall = await reserveIdleInstallation();
+    if (releaseInstall === null) {
+      set({ downloading: false, note: plainNote('上一件事还没跑完') });
+      return;
+    }
     set({ note: plainNote('正在安装新版本') });
     await update.install();
     // Windows hands off to its installer and restarts. Installers that return here need a manual restart.
@@ -193,5 +222,6 @@ export async function downloadAndInstall(): Promise<void> {
     set({ downloading: false, note: null, error: { title: '装新版本失败', note: errNote(e) } });
   } finally {
     await update?.close().catch(() => {});
+    releaseInstall?.();
   }
 }

@@ -1,9 +1,30 @@
 import { invoke } from '@tauri-apps/api/core';
-
 import type {
   Applied, BrowserListing, BrowserPreview, ConfigIntent, GateReport, JobView, LogTail,
   PreviewView, PruneReport, RcdStatus, RemoteRef, RunReport, SettingsPlan, SettingsView, TaskState,
 } from './types';
+
+// The installation handoff must not race with a file operation still entering native IPC.
+// Backend scope locks also cover jobs whose outcome is unconfirmed after IPC has returned.
+let activeOperations = 0;
+let installingUpdate = false;
+
+export function reserveUpdateInstallation(): (() => void) | null {
+  if (activeOperations > 0 || installingUpdate) return null;
+  installingUpdate = true;
+  return () => { installingUpdate = false; };
+}
+
+async function invokeOperation<T>(command: string, args: Record<string, unknown>): Promise<T> {
+  if (installingUpdate) throw { short: '正在安装新版本', detail: '' };
+  activeOperations++;
+  try {
+    return await invoke<T>(command, args);
+  } finally {
+    activeOperations--;
+  }
+}
+
 
 export const getJobs = () => invoke<JobView[]>('get_jobs');
 export const openProjectHomepage = () => invoke<void>('open_project_homepage');
@@ -15,10 +36,10 @@ export const pairDraft = (src: string, dst: string) => invoke<string>('pair_draf
 export const dropDraft = (pairKey: string) => invoke<void>('drop_draft', { pairKey });
 export const rcdStatus = () => invoke<RcdStatus>('rcd_status');
 export const jobState = (id: string) => invoke<TaskState>('job_state', { id });
-export const runJob = (id: string, dryRun: boolean) => invoke<TaskState>('run_job', { id, dryRun });
-export const runGate = (id: string) => invoke<GateReport>('run_gate', { id });
+export const runJob = (id: string, dryRun: boolean) => invokeOperation<TaskState>('run_job', { id, dryRun });
+export const runGate = (id: string) => invokeOperation<GateReport>('run_gate', { id });
 // R58：盘点只有这一个入口（只读）。执行命令 `run_prune_execute` 已随删除路径一起移除。
-export const runInventory = (id: string) => invoke<PruneReport>('run_inventory', { id });
+export const runInventory = (id: string) => invokeOperation<PruneReport>('run_inventory', { id });
 
 /**
  * 读一张**本地**图片，交成 `data:` URL。
@@ -48,7 +69,7 @@ export const previewPaneImage = (fs: string, prefix: string, name: string) =>
 // 没看名单的那份出自 `confirmMirror`。它单次消费，后台还会重列一遍（看过的那份逐条比对），
 // 对不上就不动。这里不缓存、不猜、不传空串。「看差异」那份是另一条路（下面 `confirmMirror`）。
 export const previewMirror = (id: string) => invoke<PreviewView>('preview_mirror', { id });
-export const runMirror = (id: string, token: string) => invoke<TaskState>('run_mirror', { id, token });
+export const runMirror = (id: string, token: string) => invokeOperation<TaskState>('run_mirror', { id, token });
 // 「不预览直接批」那一条：登记一份**不带逐条名单**的确认，交回一次性凭证。它一个东西都不删，
 // 也一次列举都不发（两道拒绝留在动手之前，一道都没挪到这一步）。
 export const confirmMirror = (id: string) => invoke<string>('confirm_mirror', { id });
@@ -64,10 +85,10 @@ export const browserList = (fs: string, prefix: string) => invoke<BrowserListing
 // `remote` 是清单里那一行的 `name`（它已经是 fs 根内的完整相对名，不是只显示的最后一段）。
 // 界面不许自己拼路径、补冒号或改斜杠，也不许替操作员猜目标名字：撞名由后台在写入之前拦下。
 export const browserCopy = (srcFs: string, srcRemote: string, dstFs: string, dstRemote: string) =>
-  invoke<RunReport>('browser_copy', { srcFs, srcRemote, dstFs, dstRemote });
+  invokeOperation<RunReport>('browser_copy', { srcFs, srcRemote, dstFs, dstRemote });
 // 目录这一族（Task 12）：建目录是"看得见就点得动"的那一条，不发凭证；
 // 删空目录、清空整个前缀都是**预览**，动手仍然只走 browserRun(token)（R78）。
-export const browserMkdir = (fs: string, remote: string) => invoke<RunReport>('browser_mkdir', { fs, remote });
+export const browserMkdir = (fs: string, remote: string) => invokeOperation<RunReport>('browser_mkdir', { fs, remote });
 export const browserPreviewRmdir = (fs: string, remote: string) => invoke<BrowserPreview>('browser_preview_rmdir', { fs, remote });
 export const browserPreviewPurge = (fs: string, prefix: string) => invoke<BrowserPreview>('browser_preview_purge', { fs, prefix });
 // 改名 / 移动（Task 13）：预览发凭证，两端各交完整的位置对；动手只走 browserRun(token)。
@@ -78,7 +99,7 @@ export const browserPreviewMove = (srcFs: string, srcRemote: string, dstFs: stri
 // 界面上不存在第三条「直接删」的路径：多一条，凭证这套机制整体失效（R78）。
 export const browserPreviewDelete = (fs: string, prefix: string, names: string[]) =>
   invoke<BrowserPreview>('browser_preview_delete', { fs, prefix, names });
-export const browserRun = (token: string) => invoke<RunReport>('browser_run', { token });
+export const browserRun = (token: string) => invokeOperation<RunReport>('browser_run', { token });
 
 // 设置面那三条：读现状 / 要差异 / 带凭证落盘。与上面那两对同一族规矩——
 // **写得进那两份文件的通路只有 `settingsApply` 这一条，而且它只认 `settingsPlan` 交回来的那一个 token**。
@@ -86,7 +107,7 @@ export const browserRun = (token: string) => invoke<RunReport>('browser_run', { 
 export const settingsCurrent = () => invoke<SettingsView>('settings_current');
 export const settingsPlan = (intent: ConfigIntent) => invoke<SettingsPlan>('settings_plan', { intent });
 // `token` 单次消费，而且落盘前后台会重新算一遍与这份逐字节比对：磁盘被别的东西改过就不写。
-export const settingsApply = (token: string) => invoke<Applied>('settings_apply', { token });
+export const settingsApply = (token: string) => invokeOperation<Applied>('settings_apply', { token });
 
 // 「打开这个目录」：不带任何参数——那一层由后台问 rclone 自己得到（`open_dir` 是另一条，它开的是任务里那一格）。
 export const openConfigFolder = () => invoke<void>('open_config_folder');

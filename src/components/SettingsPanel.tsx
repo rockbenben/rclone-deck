@@ -268,8 +268,8 @@ export function SettingsPanel(props: {
     // 那七项只有一处挑法（`jobFields`）：这里与下面那句"改了还没保存"用的是同一份。
     const fields = jobFields(job);
     if (fields.name.trim() === '') {
-      fields.name = t(fields.jobKind === 'sync' ? '同步到 {0}（删除目标端多余文件）'
-        : fields.jobKind === 'gate' ? '对账 {0}' : '复制到 {0}', fields.dst);
+      fields.name = fields.jobKind === 'sync' ? t('同步到 {0}（删除目标端多余文件）', fields.dst)
+        : fields.jobKind === 'gate' ? t('对账 {0}', fields.dst) : t('复制到 {0}', fields.dst);
     }
     // 「新加一条」与「改这条」是两个意图，不是一个：合成一个会让打错的编号静默变成一条新任务。
     void ask(job.isNew ? { kind: 'job_add', ...fields } : { kind: 'job_set', ...fields });

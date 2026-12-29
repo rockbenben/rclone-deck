@@ -100,7 +100,10 @@ export function RcdStatusBar({ status, pollError, children }: {
               <Space orientation="vertical" size={2}>
                 {status.startupError !== null && <NoteLine note={status.startupError} />}
                 {status.configPath !== '' && (
-                  <Typography.Text type="secondary" className="fs-note">{t('配置文件在') + ' '}<Typography.Text className="num" title={status.configPath}>{status.configPath}</Typography.Text>{' · '}
+                  <Typography.Text type="secondary" className="fs-note">
+                    {t('配置文件在') + ' '}
+                    <Typography.Text className="num" title={status.configPath}>{status.configPath}</Typography.Text>
+                    {' · '}
                     {status.ok ? t('重开面板会重新起一个。') : t('改完重开面板就行。')}
                   </Typography.Text>
                 )}

@@ -18,7 +18,7 @@
 *.pdf    binary
 
 # Windows 批处理与 PowerShell 脚本反过来用 CRLF：cmd.exe 按 LF 写出的 .cmd
-# 在某些主机上行尾解析会出问题，这两个扩展名是仓里仅有的 4 个 Windows 脚本。
+# 在某些主机上行尾解析会出问题，这三个扩展名覆盖仓里的 Windows 脚本（当前 2 个 .cmd、4 个 .ps1）。
 *.cmd    text eol=crlf
 *.bat    text eol=crlf
 *.ps1    text eol=crlf

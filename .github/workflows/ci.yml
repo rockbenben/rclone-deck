@@ -77,6 +77,12 @@ jobs:
       - name: 类型检查 + 构建
         run: npm run build
 
+      - name: Validate locale catalogs and language switching
+        run: npm run test:i18n
+
+      - name: Test updater interactions
+        run: node --test tools/updates.test.mjs
+
       # 文案标点闸门：`ui-copy-scan.mjs` 在标点有违规时退 1（清单条数不算违规）。
       # 它读 `src/**` 与 `src-tauri/src/**` 的**源码文本**，不读 dist，所以放在
       # 构建之后、rust 那条 job 之前当独立一道 —— 跑得快，且不需要 rclone。
@@ -87,7 +93,7 @@ jobs:
       # `ui-copy-scan.mjs` 只收**含中文**的句子（它的 CN.test），所以一条纯英文的界面话
       # （`title="Delete"`、空状态、Tooltip）对那道闸门是隐形的。这一条补上那一半：
       # 只报散文，两词以上且含常见英文功能/状态词，CSS 值与标识符形状不算。
-      # 依据是 README「界面语言：只有中文」—— 纯英文界面话是漏翻，不是风格选择。
+      # 继续检查是否出现未经过本地化的英文硬编码 UI；翻译目录不在源码扫描范围内。
       - name: 纯英文界面文案扫描（漏翻那一半）
         run: npm run copy:ascii
 

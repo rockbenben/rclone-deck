@@ -10,7 +10,7 @@ src-tauri/gen/
 docs/superpowers/
 
 # 界面跑真窗口时留的图与读数：留在盘上不入库。
-# tools/ui-acceptance.mjs 会往 --out= 的落点写 png 截图（见该文件 :844），
+# tools/ui-acceptance.mjs 会往 --out= 的落点写 png 截图（写入那句是 `Page.captureScreenshot`），
 # 默认落在 docs/superpowers/evidence/ui/ 下（上面那条已挡），但 --out= 能改落点，
 # 所以这里同时钉住"证据目录"和"png 本体"两种可能，避免漏在规则外。
 # 仓里现有的图片是 docs/images/*.webp 与 src-tauri/icons/icon.ico，都不在这两条里。
@@ -55,7 +55,7 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
-# 面板在本机跑起来时可能落在这儿（正常落点是 %APPDATA% 或 RCLONE_DECK_HOME，
+# 面板在本机跑起来时可能落在这儿（正常落点是 %LOCALAPPDATA% 的日志与 pid、%APPDATA% 的 jobs.toml，或 RCLONE_DECK_HOME，
 # 但有人把家指到仓里就会留在这）
 *.log
 *.pid

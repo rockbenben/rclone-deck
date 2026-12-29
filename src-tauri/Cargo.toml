@@ -1,6 +1,6 @@
 [package]
 name = "rclone-deck"
-version = "0.2.0"
+version = "0.3.1"
 edition = "2021"
 
 [lib]
@@ -12,6 +12,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+open = { version = "5.4.5", features = ["shellexecute-on-windows"] }
 # 更新那条：`updater` 负责问有没有新版与把它装上。
 # 插件自己不会去联网——问不问由界面上那个开关决定（默认关，见 `src/updates.ts`）。
 # Windows 安装器会重开应用，macOS 和 Linux 装完后提示用户重新打开。

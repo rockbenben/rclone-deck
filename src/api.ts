@@ -6,7 +6,8 @@ import type {
 } from './types';
 
 export const getJobs = () => invoke<JobView[]>('get_jobs');
-// 「换一对位置」那两条（R93/R96/R98）：立一张只在内存里的卡、收起它。
+export const openProjectHomepage = () => invoke<void>('open_project_homepage');
+// 「添加位置配对」那两条（R93/R96/R98）：立一张只在内存里的卡、收起它。
 // `pairDraft` 交回的是后台算好的 `pairKey`（与 JobView.pairKey 同一把尺子），界面拿它把右列指过去；
 // 它**不写得进任何文件**，要常用得走下面那三条设置面的路（R97「存成常用」跳的就是那一条）。
 // 这两条都不碰任何一棵树，所以也没有删除通路被多加一条——临时格实删走的还是上面那对对齐入口。
@@ -53,6 +54,8 @@ export const runMirror = (id: string, token: string) => invoke<TaskState>('run_m
 export const confirmMirror = (id: string) => invoke<string>('confirm_mirror', { id });
 export const tailLog = (id: string) => invoke<LogTail>('tail_log', { id });
 export const openDir = (id: string) => invoke<void>('open_dir', { id });
+export const listLocalFolders = () => invoke<string[]>('list_local_folders');
+export const openLocalFolder = (path: string) => invoke<void>('open_local_folder', { path });
 // 浏览器读侧（Task 8）：这一对只列东西，不动东西。`fs` 必须是 `browserRemotes()` 交出的那个 id
 // 原样传回——本地那几行的 id 是后台按 F16 转换过的拼法，界面不许自己拼路径或改斜杠。
 export const browserRemotes = () => invoke<RemoteRef[]>('browser_remotes');

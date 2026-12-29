@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { JobRow, JobView } from './types';
 
 /** 一张配对卡上的两个选择：模式（会不会删东西）与方向（哪一侧是全集）。
@@ -28,7 +29,7 @@ export interface PairGroup {
   mirrorA: JobView | null;
   mirrorB: JobView | null;
   /** 这一张卡上**有没有**临时格（成员里那几枚 `isDraft` 的或）。
-   *  它是"删掉这一张临时卡"该不该摆出来的判据：一张卡可以是配置格与临时格混着的
+   *  它是「移除临时操作」该不该摆出来的判据：一张卡可以是配置格与临时格混着的
    *  （配置里只占了两格，临时卡补另外两格），而收走的是那几格临时的。
    *  这里只做一个或：这一条是不是临时的由后台判（`Runner::is_draft`），界面不认编号前缀。 */
   hasDraft: boolean;
@@ -164,7 +165,7 @@ export function defaultChoice(g: PairGroup): { mode: Mode; slot: Slot } {
 }
 
 /** 方向那一格给人读的那一句，**跟着模式走**：同一格"谁在前"在两种模式里做的事不一样 ——
- *  「让两边对齐」那一档它是全集（另一边多出来的要拿走），「只补，不删」那一档它只是**从哪边补到哪边**。
+ *  「单向同步（删除目标多余文件）」那一档它是全集（另一边多出来的要拿走），「复制（保留目标多余文件）」那一档它只是**从哪边复制到哪边**。
  *  以前这一句只有一种写法（删…多余的），于是"不删"那一格的方向写着"删" —— 那正是操作员
  *  分不清"哪个是合适的"的那一种：界面上每一行都在说同一件最重的事。
  *  两侧里有一侧是本地才说"本地/云端"，两侧同型（都本地或都 remote）时说那两侧的**短名**
@@ -176,16 +177,16 @@ export function directionLabel(g: PairGroup, slot: Slot, mode: Mode): string {
   const otherIsLocal = slot === 'a' ? g.bIsLocal : g.aIsLocal;
   if (winnerIsLocal === otherIsLocal) {
     return mode === 'add'
-      ? `从 ${winner} 复制到 ${other}`
-      : `以 ${winner} 为主（删 ${other} 多余的）`;
+      ? t('从 {0} 复制到 {1}', winner, other)
+      : t('以 {0} 为主（删 {1} 多余的）', winner, other);
   }
-  const w = winnerIsLocal ? '本地' : '云端';
-  const o = winnerIsLocal ? '云端' : '本地';
-  return mode === 'add' ? `从${w}复制到${o}` : `以${w}为主（删${o}多余的）`;
+  const w = winnerIsLocal ? t('本地') : t('云端');
+  const o = winnerIsLocal ? t('云端') : t('本地');
+  return mode === 'add' ? t('从{0}复制到{1}', w, o) : t('以{0}为主（删{1}多余的）', w, o);
 }
 
 export function modeLabel(mode: Mode): string {
-  return mode === 'add' ? '复制（保留目标多余文件）' : '单向同步（删除目标多余文件）';
+  return mode === 'add' ? t('复制（保留目标多余文件）') : t('单向同步（删除目标多余文件）');
 }
 
 /** 这一对位置上**实际存在**的那几格，每一格算成一句人话。

@@ -1,4 +1,7 @@
+import { t } from './i18n';
 import { theme as antdBuiltin, type ThemeConfig } from 'antd';
+import { isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useSyncExternalStore } from 'react';
 
 /**
@@ -183,8 +186,17 @@ function apply(): void {
   subs.forEach((cb) => cb());
 }
 
+function applyWindowTheme(): void {
+  if (!isTauri()) return;
+  const windowTheme = DARK_IS_SHIPPED && mode === 'auto' ? null : current;
+  void getCurrentWindow().setTheme(windowTheme).catch((error: unknown) => {
+    console.warn(t('设置窗口主题失败'), error);
+  });
+}
+
 if (typeof window !== 'undefined') {
   apply();
+  applyWindowTheme();
   // 「自动」要说得出跟的是谁：系统换了就得跟着换，而只在 auto 那一档跟。
   window.matchMedia?.('(prefers-color-scheme: dark)')
     .addEventListener?.('change', () => { if (mode === 'auto') apply(); });
@@ -202,5 +214,6 @@ export function useTheme(): [ThemeName, ThemeMode, (next: ThemeMode) => void] {
       // 存不住就只生效这一次：换主题这件事不该因为存储不可用而被拒。
     }
     apply();
+    applyWindowTheme();
   }];
 }

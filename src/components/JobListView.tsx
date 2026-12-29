@@ -1,3 +1,4 @@
+import { t, backendText } from '../i18n';
 import { Button, Dropdown, Listy, Select, Space, Tag, Typography } from 'antd';
 import { ArrowDownOutlined, CloudUploadOutlined, DiffOutlined, FolderOpenOutlined, SwapOutlined, SyncOutlined } from '@ant-design/icons';
 import type { ReactNode } from 'react';
@@ -14,7 +15,7 @@ import { canInventory, KIND_LABEL, runningHint } from '../types';
 // 站在哪一格才有。值取自 CSS 变量，与 `theme.ts` 色板同名同值（组件里不写字面色值这条判据不动）。
 const MODE_VAR: Record<Mode, string> = { add: 'var(--ink-2)', mirror: 'var(--kind-warm)' };
 
-const ADD_MODE_NOTE = '模拟会列出预计新增或覆盖的文件，不会改动文件。';
+const ADD_MODE_NOTE = ()=>t('模拟会列出预计新增或覆盖的文件，不会改动文件。');
 
 /** 这一格**这一次会怎么样** —— 不是这一格"有几个东西"的统计，是"按下去会发生什么"的后果。
  *
@@ -41,38 +42,35 @@ const ADD_MODE_NOTE = '模拟会列出预计新增或覆盖的文件，不会改
 function summaryLine(job: JobView, mode: Mode, dstIsLocal: boolean): ReactNode {
   const s = job.lastSummary;
   if (s === null) {
-    return <Typography.Text type="secondary" className="fs-note">还没算过差异</Typography.Text>;
+    return <Typography.Text type="secondary" className="fs-note">{t('还没算过差异')}</Typography.Text>;
   }
-  const num = (n: number) => <span className="num">{n} 个</span>;
+  const num = (n: number) => <span className="num">{n}{' ' + t('个')}</span>;
   return (
     <Space orientation="vertical" size={2} style={{ width: '100%' }}>
       <Space size={8} wrap>
-        <Typography.Text className="fs-note">会传 {num(s.willUpload)}</Typography.Text>
+        <Typography.Text className="fs-note">{t('会传') + ' '}{num(s.willUpload)}</Typography.Text>
         {mode === 'mirror'
-          ? <Typography.Text className="fs-note" style={{ color: MODE_VAR.mirror }}>
-            会删{dstIsLocal ? '本机' : '云端'} {num(dstIsLocal ? s.pendingUpload : s.orphans)}
+          ? <Typography.Text className="fs-note" style={{ color: MODE_VAR.mirror }}>{t('会删')}{dstIsLocal ? t('本机') : t('云端')} {num(dstIsLocal ? s.pendingUpload : s.orphans)}
           </Typography.Text>
-          : <Typography.Text type="secondary" className="fs-note">不会删</Typography.Text>}
-        <Typography.Text type="secondary" className="fs-caption">{s.measuredAt} 算的</Typography.Text>
+          : <Typography.Text type="secondary" className="fs-note">{t('不会删')}</Typography.Text>}
+        <Typography.Text type="secondary" className="fs-caption">{backendText(s.measuredAt)}{' ' + t('算的')}</Typography.Text>
       </Space>
       {/* 换掉原有的那份不是"新增"：两边都有、这一趟会重传时，按下去会改写目标端那一份。
           这句话只说后果，不替操作员判哪边更新——「差异」那一段才说得出哪边新，判不出时也会明说。 */}
       {s.replaces > 0 && (
-        <Typography.Text type="secondary" className="fs-caption">
-          其中 {num(s.replaces)}：两边都有，目标端那份会被这一趟换掉
-        </Typography.Text>
+        <Typography.Text type="secondary" className="fs-caption">{t('其中') + ' '}{num(s.replaces)}{t('：两边都有，目标端那份会被这一趟换掉')}</Typography.Text>
       )}
       {/* `emptyBasis`：本地那一侧是空的，于是这两个数**不可信**。它必须跟着这两个数一起摆 ——
           把它撤掉的话，屏上会并排着"会删 0 个"与两个没有意义的数，而这一格恰恰是最容易出事的
-          那种（空的一侧 + 镜像 = 一次什么都删不掉的空跑，或者更糟）。措辞照读后台，不改。 */}
+          那种（空的一侧 + 对齐 = 一次什么都删不掉的空跑，或者更糟）。措辞照读后台，不改。 */}
       {s.emptyBasis && (
-        <Typography.Text type="secondary" className="fs-caption">本地是空的，这两个数不可信</Typography.Text>
+        <Typography.Text type="secondary" className="fs-caption">{t('本地是空的，这两个数不可信')}</Typography.Text>
       )}
     </Space>
   );
 }
 
-/** 当前那一格脚下的一颗动作。`strong` 只有"开始传输"用得上：界面上不许有红色或实心的一键删除
+/** 当前那一格脚下的一颗动作。`strong` 只有"开始复制"用得上：界面上不许有红色或实心的一键删除
  * （`mirrorPrimary` 那一段说清了为什么）。`hint` 是那颗**自己**的悬停说明，不是常驻文字。 */
 interface CardAction {
   key: string;
@@ -87,7 +85,7 @@ interface CardAction {
 
 /** 上一件事还没跑完时挂在灰钮上的那一句。它不算"备用文案"：忙碌态是这一面自己的判据
  *  （后台从没说过"别按"），所以按 DESIGN 的分工，句子也归界面这一层。 */
-const BUSY_NOTE = '上一件事还没跑完';
+const BUSY_NOTE = ()=>t('上一件事还没跑完');
 
 const act = (key: string, label: string, run: () => void, off: boolean, strong = false,
   hint?: ReactNode, icon?: ReactNode): CardAction => ({ key, label, run, off, strong, hint, icon });
@@ -113,13 +111,13 @@ function PairPath({ src, dst, compare = false }: { src: string; dst: string; com
     <div className="transfer-route">
       <span className="route-node" aria-hidden="true"><FolderOpenOutlined /></span>
       <div className="route-location">
-        <div className="route-label">{compare ? '基准位置' : '源位置'}</div>
+        <div className="route-label">{compare ? t('基准位置') : t('源位置')}</div>
         <div className="fs-code path-head" title={src}>{src}</div>
       </div>
       <span className="route-direction" aria-hidden="true"><ArrowDownOutlined /></span>
       <span className="route-node route-destination" aria-hidden="true"><FolderOpenOutlined /></span>
       <div className="route-location">
-        <div className="route-label">{compare ? '核对位置' : '目标位置'}</div>
+        <div className="route-label">{compare ? t('核对位置') : t('目标位置')}</div>
         <div className="fs-code path-tail" title={dst}>{dst}</div>
       </div>
     </div>
@@ -220,7 +218,7 @@ export function usePairChoice(jobs: JobView[], focusPair: PairFocus | null, onSe
   });
 
   /** **这一格真的换了**，才把右列指过去。"换了"只由 `pick()` 说了算：外面那一层不许自己
-   *  再挑一次默认格，两处各挑一次，漂开的那一次就是格上写着「只补，不删」、右列演的是「让两边对齐（会删）」
+   *  再挑一次默认格，两处各挑一次，漂开的那一次就是格上写着「复制（保留目标多余文件）」、右列演的是「单向同步（删除目标多余文件）」
    *  （量到过）。门放在这里而不是放在"每次渲染都对一遍 selectedId"：
    *  对一遍就会把点中对账那一行的选择抢回来 —— 对账不是这一格。 */
   const pointed = useRef<string | null>(null);
@@ -236,7 +234,7 @@ export function usePairChoice(jobs: JobView[], focusPair: PairFocus | null, onSe
 
 type Choice = ReturnType<typeof usePairChoice>;
 
-/** 选择条上的一格：标签在上、框在下。三枚并排时**标签成列**才读得出谁说的是谁，
+/** 选择条上的一格：标签在上、框在下。两枚并排时**标签成列**才读得出谁说的是谁，
  *  以前标签在框左边，折行之后就成了三段各说各话的竖排文字。 */
 function Field({ label, tone, children }: { label: string; tone?: string; children: ReactNode }) {
   return (
@@ -264,7 +262,7 @@ function Field({ label, tone, children }: { label: string; tone?: string; childr
  * 危险的那两档吃暖色：这是唯一能一眼分出"哪两项会删东西"的地方，所以**不给它们红底、不给它们
  * 放在最后一位之外** —— 顺序本身（不删的在上）已经是第二道提示。
  */
-export function JobListView(props: Props & { choice: Choice }) {
+export function JobListView(props: Props & { choice: Choice; localFolders: ReactNode }) {
   const { shown, pick, choose, setPairKey, pairs } = props.choice;
   // 没有任何一对位置时**也要把这条选择条摆出来**：那颗「添加位置配对」就在这一行里。
   // 旧写法整段 `return null`，于是删掉最后一对位置之后，这一面只剩右列一句「先选一个任务」——
@@ -275,23 +273,24 @@ export function JobListView(props: Props & { choice: Choice }) {
   const current = picked === null ? undefined : intents.find((i) => i.mode === picked.mode && i.slot === picked.slot);
   return (
     <div className="surface bar pair-bar">
-      <Field label="位置">
-        <Select popupMatchSelectWidth={false} value={shown?.key} aria-label="位置"
-          placeholder={shown === undefined ? '还没有位置' : undefined}
+      <Field label={t('位置')}>
+        <Select popupMatchSelectWidth={false} value={shown?.key} aria-label={t('位置')}
+          placeholder={shown === undefined ? t('还没有位置') : undefined}
           disabled={shown === undefined}
           className="pair-select" onChange={(k) => setPairKey(k)}
           options={pairs.map((p) => ({
             value: p.key,
             // 短名由 `pairs.ts` 那一处统一算（撞名会自己往上加层）；这里只读。
+            // 任务名不进这一枚框：DESIGN.md「框里=短名」「格上不写任务名」。
             label: `${p.aLabel} ↔ ${p.bLabel}`,
           }))} />
       </Field>
       {/* 「要做什么」那两个字那一格的颜色说的就是**当前这一格**会不会删东西
           （暖色 = 会删）。一屏只有一枚这样的框，所以它不需要再写一遍"会删除"三遍。 */}
-      <Field label="要做什么" tone={current?.tone}>
+      <Field label={t('要做什么')} tone={current?.tone}>
         <Select<string> popupMatchSelectWidth={false}
-          value={picked === null ? undefined : intentKey(picked.mode, picked.slot)} aria-label="要做什么"
-          placeholder={picked === null ? '先挑一对位置' : undefined}
+          value={picked === null ? undefined : intentKey(picked.mode, picked.slot)} aria-label={t('要做什么')}
+          placeholder={picked === null ? t('先挑一对位置') : undefined}
           disabled={picked === null}
           className="pair-select" onChange={(k) => {
             const hit = intents.find((i) => intentKey(i.mode, i.slot) === k);
@@ -299,9 +298,10 @@ export function JobListView(props: Props & { choice: Choice }) {
           }}
           options={intents.map((i) => ({ value: intentKey(i.mode, i.slot), label: i.label }))} />
       </Field>
+      {props.localFolders}
       {/* 这一颗是**那一面的一条全局动作**，不是每一格里的一颗：它自己不立卡（`onNewPair()`），
           因为立卡那趟带回来的那句拒绝要在层里说——两处发起点就会有两处话术。 */}
-      <Button className="pair-bar-act" icon={ICON.swap} onClick={() => props.onNewPair()}>添加位置配对</Button>
+      <Button className="pair-bar-act" icon={ICON.swap} onClick={() => props.onNewPair()}>{t('添加位置配对')}</Button>
     </div>
   );
 }
@@ -337,25 +337,25 @@ export function PairCell(props: Props & { choice: Choice }) {
       // 为什么不叫光秃秃的「删除」：这个仓里「删除」= 删**用户的数据**，删东西要走逐条清单
       // + 一次确认。一颗没点明对象的「删除」在菜单里会让人以为要删文件。**点明对象**，
       // 两个顾虑就都没了：动词是你要的那个，被删的到底是什么一目了然。
-      ...(foldable ? [act('fold', '移除临时操作', () => props.onFoldPair(job.pairKey), busy)] : []),
+      ...(foldable ? [act('fold', t('移除临时操作'), () => props.onFoldPair(job.pairKey), busy)] : []),
       // R58：只读盘点。src 是本地目录、dst 是 remote 的任务都能问一句
       // "云端有哪些本地没有的对象"；这一项只是打开只读视图，不触发任何删除。
       // 这颗的名字跟着**段名**走（右列那一段就叫「差异」，`DESIGN.md` 钉着四段名）：
       // 以前它叫「本地没有的云端对象」，而同一个面在仓里另有三个称呼。
       ...(job.openDir
-        ? [act('opendir', '打开所在目录', () => props.onOpenDir(job.id), false)]
+        ? [act('opendir', t('打开所在目录'), () => props.onOpenDir(job.id), false)]
         : []),
     ];
     const face: CardAction[] = [
       ...primary,
       ...(canInventory(job)
-        ? [act('inventory', '看差异', () => props.onInventory(job.id), busy || locked, false, undefined, ICON.diff)]
+        ? [act('inventory', t('看差异'), () => props.onInventory(job.id), busy || locked, false, undefined, ICON.diff)]
         : []),
       // 「存成常用」摊在面上而不是收进「更多」：它是这一格唯一那条"以后还能这么跑"的路，
       // 而它读的是**当前这一格**（配置格本来就常用着，不需要这一颗）。
       // 按钮名说**结果**不说动作：「存成常用」这四个字要人自己推一步才知道它会写进配置，
       // 而这一颗按下去正是要把临时格写进 `jobs.toml`（R97）。短了不行，长到读不成一句也不行。
-      ...(job.isDraft ? [act('save', '存成常用（写进配置）', () => props.onSaveDraft(job), busy)] : []),
+      ...(job.isDraft ? [act('save', t('存成常用（写进配置）'), () => props.onSaveDraft(job), busy)] : []),
     ];
     return (
       <Space wrap size={8}>
@@ -367,7 +367,7 @@ export function PairCell(props: Props & { choice: Choice }) {
           // 以前 ③ 那一档什么都没有：一次传输在跑，屏上同时灰五颗，只有正在跑的那张卡说了一句。
           const why = (a.off && locked && lockedHint !== null)
             ? lockedHint
-            : (a.hint ?? (a.off ? BUSY_NOTE : null));
+            : (a.hint ?? (a.off ? BUSY_NOTE() : null));
           // 禁用时让外层接收悬停。可操作的按钮保留点击和自身的说明。
           const btn = (
             <Button type={a.strong ? 'primary' : 'default'}
@@ -392,7 +392,7 @@ export function PairCell(props: Props & { choice: Choice }) {
               })),
             }}
           >
-            <Button>更多</Button>
+            <Button>{t('更多')}</Button>
           </Dropdown>
         )}
       </Space>
@@ -406,16 +406,16 @@ export function PairCell(props: Props & { choice: Choice }) {
     // 一个按下去什么都不删的红色按钮，练的是"红色可以随便点"。
     // 真正批准删除的那颗红色在确认层的页脚（`MirrorConfirm`），
     // 而点下去之后后台还要重列一遍逐条比对，不一致就不动。
-    act('preview', '确认单向同步', () => props.onPreviewMirror(id), off, false, undefined, ICON.mirror),
+    act('preview', t('确认单向同步'), () => props.onPreviewMirror(id), off, false, undefined, ICON.mirror),
   ];
   const addPrimary = (id: string, off: boolean, mode: Mode): CardAction[] => [
-    // 那句解释挂在**这颗自己**的悬停上（`ADD_MODE_NOTE`），不占卡上那两行常驻文字：
+    // 那句解释挂在**这颗自己**的悬停上（`ADD_MODE_NOTE()`），不占卡上那两行常驻文字：
     // 它说的是这两颗的区别，不是这一格的状态，而对齐那一档没有可错的地方所以不带它。
-    act('trial', '模拟复制', () => props.onTrialRun(id), off, false, mode === 'add' ? ADD_MODE_NOTE : undefined),
-    act('start', '开始复制', () => props.onStart(id), off, true, undefined, ICON.up),
+    act('trial', t('模拟复制'), () => props.onTrialRun(id), off, false, mode === 'add' ? ADD_MODE_NOTE() : undefined),
+    act('start', t('开始复制'), () => props.onStart(id), off, true, undefined, ICON.up),
   ];
   const gatePrimary = (id: string, off: boolean): CardAction[] => [
-    act('gate', '检查目标缺少的文件名', () => props.onGate(id), off),
+    act('gate', t('检查目标缺少的文件名'), () => props.onGate(id), off),
   ];
 
   /** 当前那一格：它说的是哪条任务、完整那一对位置、这一格自己的读数与动作。
@@ -440,9 +440,9 @@ export function PairCell(props: Props & { choice: Choice }) {
       //（改名、换措辞都不该让那一格忽然量不到）。
       <Space orientation="vertical" size={14} style={{ width: '100%' }} className="pairs-cell">
         <div className="workspace-heading">
-          <h2 className="pane-title">传输路径</h2>
+          <h2 className="pane-title">{t('传输路径')}</h2>
           {selectedId !== job.id && (
-            <Button size="small" type="link" onClick={() => onSelect(job.id)}>查看运行结果</Button>
+            <Button size="small" type="link" onClick={() => onSelect(job.id)}>{t('查看运行结果')}</Button>
           )}
         </div>
         {/* 这一格只交**完整那两条路径**。名字不在这里说（它在右列开头那一行），
@@ -456,9 +456,7 @@ export function PairCell(props: Props & { choice: Choice }) {
           <div className="consequence">{summaryLine(job, mode, dstIsLocal)}</div>
         )}
         {job.isDraft && (
-          <Typography.Text type="secondary" className="fs-caption">
-            当前操作未保存，重开面板就没了。
-          </Typography.Text>
+          <Typography.Text type="secondary" className="fs-caption">{t('当前操作未保存，重开面板就没了。')}</Typography.Text>
         )}
         {cellButtons(job, primary, g.hasDraft)}
       </Space>
@@ -492,10 +490,8 @@ export function PairCell(props: Props & { choice: Choice }) {
       {shown === undefined && (
         <div className="workspace-empty">
           <FolderOpenOutlined aria-hidden="true" />
-          <Typography.Text>还没有可传输的位置</Typography.Text>
-          <Typography.Text type="secondary" className="fs-note">
-            从上方添加两个位置后，就可以在它们之间传输。
-          </Typography.Text>
+          <Typography.Text>{t('还没有可传输的位置')}</Typography.Text>
+          <Typography.Text type="secondary" className="fs-note">{t('从上方添加两个位置后，就可以在它们之间传输。')}</Typography.Text>
         </div>
       )}
       {gates.length > 0 && (

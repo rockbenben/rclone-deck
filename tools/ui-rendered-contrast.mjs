@@ -329,7 +329,7 @@ async function main() {
     // 默认站的「进度」上没有它 —— 上一版"量到了"的那格主按钮，其实是别的屏上被藏着的那一枚。
     if (VIEW === '文件任务') {
       // 危险程度那枚暖色住在「要做什么」那一格的标签上（顶部那一行第 2 枚）：默认站在
-      // 「只补，不删」时它是中性色，量到的就不是那一档。
+      // 「复制（保留目标多余文件）」时它是中性色，量到的就不是那一档。
       if (MODE) await pickOption(1, MODE);
       await clickSeg('对账', 1200); return;
     }
@@ -628,6 +628,7 @@ async function main() {
     console.log('LAYER-CLOSED 按「取消」合上了（没写盘：写要的是层里那颗「确认」）');
   }
   ws.close();
+  if (bad > 0) process.exitCode = 1;
 }
 
 main().catch((e) => { console.error('FAILED', e.message); process.exit(1); });

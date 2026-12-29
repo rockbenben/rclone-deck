@@ -93,7 +93,7 @@ fn the_mirror_refusals_never_leak_internal_names() {
     assert!(all[1].contains("不作数"), "作废那句必须说得出作废：{}", all[1]);
     assert!(all[2].contains("清单变了"), "比对那句必须说得出清单变了：{}", all[2]);
     assert!(all[3].contains("复核"), "复核那两句要说得出这是复核：{}", all[3]);
-    // 词表那条（`DESIGN.md`）：档位名叫「配好的位置」，**句子**里说「这两个位置」。
+    // 词表那条（`DESIGN.md`）：档位名叫「文件任务」，**句子**里说「这两个位置」。
     // 「这一对目录」是内部坐标系（那两个锁键）的说法，操作员在屏上从没见到"一对"这个东西。
     for err in &all {
         assert!(!err.contains("这一对目录"),
@@ -438,7 +438,7 @@ fn the_config_folder_command_asks_rclone_instead_of_trusting_the_screen() {
     assert!(panel.contains("openConfigFolder"), "那条路没接进面板：{panel}");
 }
 
-/// 「换一对位置」那两条命令：表里有，壳里**只转发不判断**。
+/// 「添加位置配对」那两条命令：表里有，壳里**只转发不判断**。
 ///
 /// 为什么还要钉这一遍（`draft_pairs.rs` 已经钉过 runner 那一侧的行为）：立卡与收卡的判据
 /// （哪一格缺、正在跑就不许收、那几句拒绝）全在 `Runner` 里说；壳里若再判一遍，同一件事就有
@@ -472,7 +472,7 @@ fn the_handler_table_exposes_the_two_draft_entries_and_the_shell_only_forwards()
         "表里长出只给临时格发凭证的入口：预览那一条本来就吃 id");
 
     // 收卡那一条要**等到底**并把错误原样交出去。少了 `.await`，这句照样编译 —— 它只是造出一个
-    // 没人 poll 的 Future（一条警告），而界面上那颗「删掉这张临时卡」从此静默不动，卡留在原处。
+    // 没人 poll 的 Future（一条警告），而界面上那颗「移除临时操作」从此静默不动，卡留在原处。
     // 这一族"看起来成功、其实什么都没做"的口子在本仓按事故记过账，所以钉在这里而不是只靠真窗口。
     let after = commands.split("pub async fn drop_draft").nth(1).unwrap_or("");
     let body = &after[..after.find("\n}").unwrap_or(after.len())];

@@ -468,6 +468,28 @@ fn editing_a_job_that_is_not_there_is_refused_instead_of_appending_one() {
 }
 
 #[test]
+fn localized_sync_names_keep_the_explicit_deletion_marker() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = files_in(dir.path(), JOBS_COMMENTS, CONF_CRLF);
+    let locale_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/locales");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(locale_dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") { continue; }
+        let table: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let name = table["同步到 {0}（删除目标端多余文件）"].as_str().unwrap().replace("{0}", "r2:z");
+        assert!(plan_bytes(&job_add("z", &name, JobKindWire::Sync, r"D:\z", "r2:z"), &files).is_ok(),
+            "Localized deletion warning was rejected: {:?}: {}", path, name);
+        checked += 1;
+    }
+    assert_eq!(checked, 18, "Every shipped language must pass the actual native planner");
+    for name in ["Mirror", "Undelete backup", "Synchronize", "同期", "동기화", "Sincronizar", "مزامنة"] {
+        assert!(plan_bytes(&job_add("z", name, JobKindWire::Sync, r"D:\\z", "r2:z"), &files).is_err(),
+            "Ambiguous deletion task name was accepted: {name}");
+    }
+}
+
+#[test]
 fn a_sync_name_without_the_delete_word_is_refused_with_a_reason() {
     // 裁定 3：面板写进来的会删的行，名字里必须有「删」。出厂配置那条判据在 app_state.rs，
     // 只管出厂那几条；这一条管操作员与面板新建的每一条，而且句子只有 `delete_word_in_name_reason` 一份。

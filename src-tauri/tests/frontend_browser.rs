@@ -172,9 +172,9 @@ fn the_pane_header_says_files_and_folders_not_objects() {
 fn the_two_delete_buttons_each_say_their_own_range() {
     let t = strip_comments(&read("src/components/BrowserPane.tsx"));
     let tight = strip_tags(&t).split_whitespace().collect::<Vec<_>>().join("");
-    assert!(tight.contains("这一层{listing.fileCount}个文件"),
+    assert!(tight.contains("t('这一层')") && tight.contains("{listing.fileCount}") && tight.contains("t('个文件·')"),
         "栏上那句读数没说清数的是哪一层：{tight}");
-    assert!(tight.contains("删掉这一层看到的${listing.totalCount}个"),
+    assert!(tight.contains("t('删掉这一层看到的{0}个',listing.totalCount)"),
         "删除那颗按钮没说自己的范围是这一层：{tight}");
     assert!(tight.contains("清空这一层（连里面的一起）"),
         "清空那颗没说它连文件夹里面的一起清掉（purge 删的是整棵前缀）：{tight}");
@@ -238,7 +238,7 @@ fn the_refusal_is_relayed_not_copied_into_the_ui() {
     // ④片之后那份句子从 `layerError` 变成层的 prop `error`，钉的还是同一件事：拒绝在层里渲染。
     // 错误话术分两层之后，那一份是 `{ short, detail }`，渲染走 `NoteLine`（摘要 + 「为什么？」）：
     // 只钉"渲染了 error"的话，把 detail 那半段丢掉也是绿的，所以两段都要钉到。
-    assert!(t.contains("title=\"操作未完成\" description={<NoteLine note={error} />}"),
+    assert!(t.contains("title={t('操作未完成')} description={<NoteLine note={error} />}"),
         "确认层里没有渲染拒绝的地方，或者那一份没走两段的渲染：{t}");
     assert!(t.contains("<Modal open={open}"), "那句拒绝没有挂在层里：{t}");
     let tight = t.split_whitespace().collect::<Vec<_>>().join("");
@@ -258,7 +258,7 @@ fn the_refusal_is_relayed_not_copied_into_the_ui() {
 fn the_report_says_the_two_numbers_only_when_there_actually_was_a_list() {
     let t = read("src/components/BrowserPanel.tsx");
     assert!(t.contains("{report.hasList && ("), "那一档的分支不是由后台那个布尔决定的：{t}");
-    assert!(t.contains("清单上 {report.confirmed} 个"), "那两个数没被渲染（证人要钉的是渲染，不是读取）：{t}");
+    assert!(t.contains("t('清单上')") && t.contains("{report.confirmed}") && t.contains("{report.done}") && t.contains("t('个，后台报做完')"), "那两个数没被渲染（证人要钉的是渲染，不是读取）：{t}");
     let tight = t.split_whitespace().collect::<Vec<_>>().join("");
     for banned in ["confirmed===0","confirmed>0","confirmed!==0","done===confirmed","report.done===report.confirmed"] {
         assert!(!tight.contains(banned), "TS 在替后台算那份核对（{banned}）：{tight}");
@@ -334,18 +334,19 @@ fn a_success_retires_the_previous_refusal() {
     assert_eq!(count_in(&t, "commit(n.side, await"), 1, "建目录那一档没走同一个出口：{t}");
 }
 
-/// 拆分之前那四条界面改动各要一条闸门（当时它们**一条都不红**：删掉 `setPicked(null)`、
-/// 删掉两处 `stopPropagation`、删掉 `far.listing` 判据、把那条 Alert 改回一条 toast，全绿）。
-/// 钉法都是"这个形状只在这里出现一次"，多一处或少一处都红。
+/// 成功报告保留选择。换位置或刷新发现文件已消失时，才清除该栏失效的选择。
+/// 从键盘选中到下载其他文件的流程由 tools/ui-acceptance.mjs 的 download-one 用例覆盖。
 #[test]
-fn a_success_retires_the_picked_source_and_the_row_buttons_do_not_select_it() {
+fn a_success_preserves_the_picked_source_and_the_row_buttons_do_not_select_it() {
     let t = read("src/components/BrowserPanel.tsx");
-    // 退场这一件事必须**在写报告的那一个出口里**（换位置那一条是另一件事，它自己也要退场）。
-    // 只钉"文件里出现过"不够：散到各个处理器里迟早漏一个，而那正是这一族的病。
     let from = t.find("const commit = useCallback").expect("BrowserPanel 里没有 commit 那个出口");
     let commit = &t[from..];
     let commit = commit.split("}, []);").next().unwrap();
-    assert!(commit.contains("setPicked(null)"), "退场不在写报告的那一个出口里：{commit}");
+    assert!(!commit.contains("setPicked("), "写报告时不应清除选择：{commit}");
+    let listing = t.split_once("const listing = await api.browserList").unwrap().1;
+    let listing = listing.split("setPane(side, { ...next, listing });").next().unwrap();
+    assert!(listing.contains("p?.side === side && !listing.entries.some((row) => !row.isDir && row.name === p.name)"),
+        "刷新应保留本栏仍存在的文件以及另一栏的选择：{listing}");
     // 行里的按钮不冒泡到 `onRow`：两处动作格（目录行与文件行）都得有，缺一处就是半条规矩。
     let pane = read("src/components/BrowserPane.tsx");
     assert_eq!(count_in(&pane, "onClick={(e) => e.stopPropagation()}"), 2, "只有一格不冒泡：{pane}");

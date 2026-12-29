@@ -1,6 +1,7 @@
+import { t } from '../i18n';
 import { Alert, Button, Divider, Select, Space, Table, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { FocusEvent, ReactNode } from 'react';
 
 import { Crumbs } from './Crumbs';
 import { NoteLine, noteTip } from './NoteLine';
@@ -14,6 +15,21 @@ import type { BrowserEntry, BrowserListing, ShortNote } from '../types';
 
 const TABLE_PAGE = 100;
 const EMPTY_ENTRIES: BrowserEntry[] = [];
+
+function revealTableFocus({ target }: FocusEvent<HTMLTableRowElement>) {
+  if (!target.matches(':focus-visible')) return;
+  const viewport = target.closest<HTMLElement>('.ant-table-content');
+  if (!viewport || viewport.scrollWidth <= viewport.clientWidth) return;
+  const rect = target.getBoundingClientRect();
+  const padding = 3; // 预留焦点轮廓的空间。
+  const left = viewport.getBoundingClientRect().left + viewport.clientLeft + padding;
+  const right = left + viewport.clientWidth - 2 * padding;
+  if (rect.width > right - left || rect.left < left) {
+    viewport.scrollLeft += rect.left - left;
+  } else if (rect.right > right) {
+    viewport.scrollLeft += rect.right - right;
+  }
+}
 
 /** 网格一次摆多少格。200 是个折中：一屏满宽大约看 40–60 格，
  *  所以首批已经把整屏铺满还多留了几屏；再多只是白铺 DOM，再少会让人连点「再看」。 */
@@ -120,22 +136,22 @@ export function BrowserPane(v: PaneProps) {
   // 所以句子也在界面手里 —— 与 `plainNote` 那一族同一口径，不是备用文案。
   const busyNote = plainNote('上一件事还没跑完');
   const acts: Act[] = [
-    { key: 'mkdir', label: '新建目录', group: 'organize', off: v.busy, why: null, run: a.onMkdir },
+    { key: 'mkdir', label: t('新建目录'), group: 'organize', off: v.busy, why: null, run: a.onMkdir },
     ...(v.isRemote ? [{
-      key: 'push', label: '上传到这里', group: 'move' as Group,
+      key: 'push', label: t('上传到这里'), group: 'move' as Group,
       off: v.busy || hints.push.short !== '', why: hints.push, run: a.onPush,
     }] : []),
     {
-      key: 'move', label: '移到这里', group: 'move',
+      key: 'move', label: t('移到这里'), group: 'move',
       off: v.busy || hints.move.short !== '', why: hints.move, run: a.onMoveHere,
     },
     ...(picked === null || picked.isDir ? [] : [
       {
-        key: 'rename', label: '改名这一个', group: 'move' as Group,
+        key: 'rename', label: t('改名这一个'), group: 'move' as Group,
         off: v.busy, why: null, run: () => a.onRename(picked),
       },
       {
-        key: 'delone', label: '删这一个', group: 'delete' as Group, danger: true,
+        key: 'delone', label: t('删这一个'), group: 'delete' as Group, danger: true,
         off: v.busy, why: null, run: () => a.onDeleteOne(picked),
       },
     ]),
@@ -144,7 +160,7 @@ export function BrowserPane(v: PaneProps) {
       // 给人看（那一档那颗本来就是灰的，说一句人话就行）。「这一层」是范围，不是修辞：
       // 这颗只动直接子项，文件夹里面的东西归「清空这一层」。
       key: 'delvis', group: 'delete', danger: true,
-      label: listing === null ? '等这一层列出来才能删' : `删掉这一层看到的 ${listing.totalCount} 个`,
+      label: listing === null ? t('等这一层列出来才能删') : t('删掉这一层看到的 {0} 个', listing.totalCount),
       off: v.busy || hints.visible.short !== '', why: hints.visible, run: a.onDeleteVisible,
     },
     {
@@ -152,7 +168,7 @@ export function BrowserPane(v: PaneProps) {
       // 两颗都写"这一层"的话，范围差一整棵子树，而界面上看不出来。
       // 灰由后台那个布尔决定，Tooltip 由后台那两句决定，两件事各有各的来源；
       // "不能清空却没给句子"是后台的 bug（`clear_gates` 的证人钉着它），这里不设备用文案。
-      key: 'clear', label: '清空这一层（连里面的一起）', group: 'delete', danger: true,
+      key: 'clear', label: t('清空这一层（连里面的一起）'), group: 'delete', danger: true,
       off: v.busy || v.clearBlocked, why: clearNote, run: a.onPurge,
     },
   ];
@@ -191,7 +207,7 @@ export function BrowserPane(v: PaneProps) {
       <Space wrap size={4}>
         {/* 没有占位句：框下面那一句「选一个位置，这一栏会列出那里有什么。」已经说了同一件事，
             而框本身空着就是"没选"的样子（DESIGN 文案第 1 条：同一屏幕同一件事只说一遍）。 */}
-        <Select aria-label={`${v.title}位置`} popupMatchSelectWidth={false} className="browser-position" value={v.fs ?? undefined}
+        <Select aria-label={t('{0}位置', v.title)} popupMatchSelectWidth={false} className="browser-position" value={v.fs ?? undefined}
           onChange={(next: string) => a.onSelectPosition(next)}
           options={v.choices.map((r) => ({ label: r.label, value: r.value }))} />
         {listing && <PanePath path={listing.path} />}
@@ -199,15 +215,12 @@ export function BrowserPane(v: PaneProps) {
           <Typography.Text type="secondary">
             {/* 三个数都是**这一层**的（后台只列一层，见 `browser_list`）：文件夹里还有多少东西不在这里说，
                 进去才看得见。少了"这一层"三个字，这个字节数就会被读成"这个前缀往下一共多大"。
-                等宽只给数字那一小块（`num`），整句走中文那一族 —— 把整行套进等宽族会连中文一起拖进去。 */}
-            这一层 <span className="num">{listing.fileCount}</span> 个文件 ·
-            {' '}<span className="num">{listing.dirCount}</span> 个文件夹 ·
-            {' '}<span className="num">{formatBytes(listing.totalBytes)}</span>
+                等宽只给数字那一小块（`num`），整句走中文那一族 —— 把整行套进等宽族会连中文一起拖进去。 */}{t('这一层') + ' '}<span className="num">{listing.fileCount}</span>{' ' + t('个文件 ·')}{' '}<span className="num">{listing.dirCount}</span>{' ' + t('个文件夹 ·')}{' '}<span className="num">{formatBytes(listing.totalBytes)}</span>
           </Typography.Text>
         )}
       </Space>
       {v.listError !== null && (
-        <Alert type="error" showIcon title="这一栏列不出来" description={<NoteLine note={v.listError} />} />
+        <Alert type="error" showIcon title={t('这一栏列不出来')} description={<NoteLine note={v.listError} />} />
       )}
       {/* I8：那句"这里显示的不是全部"两段都由后台拼好，这里只决定先露摘要。能力位同理（只解释、不禁用）。 */}
       {listing && <NoteLine note={listing.filteredNote} tone="warning" />}
@@ -220,8 +233,8 @@ export function BrowserPane(v: PaneProps) {
       {v.fs === null ? (
         <Typography.Text type="secondary" className="fs-note">
           {v.choices.length === 0
-            ? `这一栏还没有可选的${v.title}。`
-            : '选一个位置，这一栏会列出那里有什么。'}
+            ? t('这一栏还没有可选的{0}。', v.title)
+            : t('选一个位置，这一栏会列出那里有什么。')}
         </Typography.Text>
       ) : (
         <>
@@ -229,20 +242,18 @@ export function BrowserPane(v: PaneProps) {
             {/* 「上一级」在根上**不摆**：那里没有可去的地方，摆一颗灰着的、又要人为它编一句
                 "已经在最上面"，不如不摆（与 `Crumbs` 空根时整行不出现同一形状）。 */}
             {v.prefix !== '' && (
-              <Button size="small" disabled={v.busy} onClick={() => a.onJump(parentOf(v.prefix))}>
-                上一级
-              </Button>
+              <Button size="small" disabled={v.busy} onClick={() => a.onJump(parentOf(v.prefix))}>{t('上一级')}</Button>
             )}
             {!v.compact && withDividers(acts)}
           </Space>
           {/* 收起来的那一族给一颗粒在行上：折叠起来不等于找不着。 */}
           {v.compact && !showMove && (
-            <Button size="small" onClick={() => setShowMove(true)}>文件操作</Button>
+            <Button size="small" onClick={() => setShowMove(true)}>{t('文件操作')}</Button>
           )}
           {v.compact && showMove && (
             <Space size={4} wrap>
               {withDividers(acts)}
-              <Button size="small" type="text" onClick={() => setShowMove(false)}>收起</Button>
+              <Button size="small" type="text" onClick={() => setShowMove(false)}>{t('收起')}</Button>
             </Space>
           )}
           {/* 图片网格（只有满宽且本地那一栏有）。`auto` 让它滚到眼前就取图，不用点。
@@ -254,12 +265,14 @@ export function BrowserPane(v: PaneProps) {
                 {shown.map((e) => (
                   <button key={e.name} type="button"
                     className={v.pickedName === e.name ? 'thumb-cell picked' : 'thumb-cell'}
+                    aria-label={baseName(e.name)}
+                    aria-pressed={v.pickedName === e.name}
                     title={e.name}
                     onClick={() => a.onPick(v.pickedName === e.name ? null : e.name)}>
                     <ThumbCell fs={v.fs ?? undefined} prefix={v.prefix} name={e.name} auto box={112} />
                     {/* 选中那一格要说得出"已选中"这句字，不能只靠边框与淡底（颜色不是唯一线索）。 */}
                     <span className="thumb-name fs-code">
-                      {v.pickedName === e.name ? `已选中 · ${baseName(e.name)}` : baseName(e.name)}
+                      {v.pickedName === e.name ? t('已选中 · {0}', baseName(e.name)) : baseName(e.name)}
                     </span>
                   </button>
                 ))}
@@ -271,9 +284,7 @@ export function BrowserPane(v: PaneProps) {
                   这一档没有滚动条（整页滚），加一颗按钮就够了，而翻到第 200 张时人早该换目录了。 */}
               {grid.length > shown.length && (
                 <div style={{ textAlign: 'center', marginTop: 8 }}>
-                  <Button size="small" onClick={() => setBatch((n) => n + GRID_BATCH)}>
-                    再看 {Math.min(GRID_BATCH, grid.length - shown.length)} 张（还剩 {grid.length - shown.length} 张）
-                  </Button>
+                  <Button size="small" onClick={() => setBatch((n) => n + GRID_BATCH)}>{t('再看') + ' '}{Math.min(GRID_BATCH, grid.length - shown.length)}{' ' + t('张（还剩') + ' '}{grid.length - shown.length}{' ' + t('张）')}</Button>
                 </div>
               )}
             </>
@@ -286,10 +297,13 @@ export function BrowserPane(v: PaneProps) {
             loading={v.busy && listing === null}
             pagination={{ pageSize: TABLE_PAGE, hideOnSinglePage: true }}
             scroll={{ x: 'max-content' }}
-            onRow={(row) => ({ onClick: () => a.onPick(row.isDir ? null : row.name) })}
+            onRow={(row) => ({
+              onClick: () => a.onPick(row.isDir ? null : row.name),
+              onFocus: revealTableFocus,
+            })}
             columns={[
               {
-                title: '名字', dataIndex: 'name', key: 'name',
+                title: t('名字'), dataIndex: 'name', key: 'name',
                 render: (name: string, row) => (
                   <Space size={4}>
                     {/* 图与名字**同格、各写各的**：`ThumbCell` 只画那一格图（或那句状态），
@@ -301,43 +315,46 @@ export function BrowserPane(v: PaneProps) {
                     {!v.isRemote && !row.isDir && (
                       <ThumbCell fs={v.fs ?? undefined} prefix={v.prefix} name={name} auto />
                     )}
-                    <Typography.Text code className="fs-code">{name}</Typography.Text>
-                    {row.isDir && <Typography.Text type="secondary">（目录）</Typography.Text>}
+                    {row.isDir ? <Typography.Text code className="fs-code">{name}</Typography.Text> : (
+                      <button type="button" className="browser-file-pick" aria-label={t('选择文件 {0}', name)}
+                        aria-pressed={v.pickedName === name}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          a.onPick(v.pickedName === name ? null : name);
+                        }}>
+                        <Typography.Text code className="fs-code">{name}</Typography.Text>
+                      </button>
+                    )}
+                    {row.isDir && <Typography.Text type="secondary">{t('（目录）')}</Typography.Text>}
                     {v.pickedName === row.name && (
-                      <Typography.Text type="success">已选中</Typography.Text>
+                      <Typography.Text strong>{t('已选中')}</Typography.Text>
                     )}
                   </Space>
                 ),
               },
               {
-                title: '大小（字节）', dataIndex: 'size', key: 'size', width: 100,
+                title: t('大小（字节）'), dataIndex: 'size', key: 'size', width: 100,
                 // 数字成列（DESIGN.md 的 metric-md）：只有数值那一格等宽，行名与标签不走等宽。
                 render: (size: number, row) => (row.isDir ? '' : <span className="num">{size}</span>),
               },
               {
-                title: '动作', key: 'act',
+                title: t('动作'), key: 'act',
                 // 行里的按钮不冒泡到 `onRow`：点「删这一个」不该顺手把那一行设成跨栏动作的源。
                 render: (_: unknown, row) => (row.isDir ? (
                   <Space size={4} wrap onClick={(e) => e.stopPropagation()}>
-                    <Button size="small" disabled={v.busy} onClick={() => a.onEnter(row.name)}>进入</Button>
-                    <Button size="small" danger disabled={v.busy || v.fs === null} onClick={() => a.onRmdir(row)}>
-                      删空目录
-                    </Button>
+                    <Button size="small" disabled={v.busy} onClick={() => a.onEnter(row.name)}>{t('进入')}</Button>
+                    <Button size="small" danger disabled={v.busy || v.fs === null} onClick={() => a.onRmdir(row)}>{t('删空目录')}</Button>
                   </Space>
                 ) : (
                   <Space size={4} wrap onClick={(e) => e.stopPropagation()}>
                     {v.isRemote && (
                       <LockHint title={noteTip(hints.download)}>
                         <Button size="small" style={hints.download.short ? HIT_OFF : undefined}
-                          disabled={v.busy || hints.download.short !== ''} onClick={() => a.onDownload(row)}>
-                          下载
-                        </Button>
+                          disabled={v.busy || hints.download.short !== ''} onClick={() => a.onDownload(row)}>{t('下载')}</Button>
                       </LockHint>
                     )}
-                    <Button size="small" disabled={v.busy} onClick={() => a.onRename(row)}>改名</Button>
-                    <Button size="small" danger disabled={v.busy || v.fs === null} onClick={() => a.onDeleteOne(row)}>
-                      删这一个
-                    </Button>
+                    <Button size="small" disabled={v.busy} onClick={() => a.onRename(row)}>{t('改名')}</Button>
+                    <Button size="small" danger disabled={v.busy || v.fs === null} onClick={() => a.onDeleteOne(row)}>{t('删这一个')}</Button>
                   </Space>
                 )),
               },

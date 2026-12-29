@@ -1,3 +1,4 @@
+import { backendText, knownBackendText, currentLocale, t } from './i18n';
 import type { ShortNote } from './types';
 
 /**
@@ -25,11 +26,24 @@ export function errNote(e: unknown): ShortNote {
  *  用在命名框与"点不动"那几条本地校验上——它们的判据就在界面手里，没有原文可附，
  *  但**条件本身**值得单独一行（`DESIGN.md`：明面那一格 ≤16 字，细节收进展开）。 */
 export function plainNote(short: string, detail = ''): ShortNote {
-  return { short, detail };
+  return { short, detail, local: true };
 }
 
 /** "同一段故障里别刷屏"那道门的比较键（裁定 R57 第三条：同因不重复，**换因要再说一次**）。
  *  两段都要进键：只比 `short` 的话，两次不同的 403（不同位置）会被当成同因吞掉第二次。 */
 export function noteKey(n: ShortNote): string {
   return n.detail === '' ? n.short : `${n.short}\u0000${n.detail}`;
+}
+
+/** Unknown native wording stays available verbatim; never guess the meaning or rewrite diagnostics. */
+export function localizeNote(note: ShortNote): ShortNote & { originalShort?: string } {
+  const translated = knownBackendText(note.short);
+  if (!note.local && currentLocale() !== 'zh-CN' && translated === undefined && /[\u3400-\u9fff]/.test(note.short)) {
+    return { ...note, short: t('后台消息（原文见详情）'), originalShort: note.short };
+  }
+  return { ...note, short: translated ?? note.short, detail: note.local ? backendText(note.detail) : note.detail };
+}
+export function noteDescription(note: ShortNote): string {
+  const localized = localizeNote(note);
+  return [localized.short, localized.originalShort, localized.detail].filter(Boolean).join('\n');
 }

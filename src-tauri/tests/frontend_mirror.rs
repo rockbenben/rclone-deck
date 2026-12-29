@@ -13,8 +13,8 @@ use common::{count_in, read, strip_comments, surface_text};
 fn a_trial_run_never_says_it_deleted_something() {
     let detail = strip_comments(&read("src/components/JobDetailPanel.tsx"));
     let format = strip_comments(&read("src/format.ts"));
-    assert!(detail.contains("state.dry_run ? '预计删除的文件' : '已从目标删除的文件'"));
-    assert!(format.contains("dry_run ? '预计删除' : '已删除'"));
+    assert!(detail.contains("state.dry_run ? t('预计删除的文件') : t('已从目标删除的文件')"));
+    assert!(format.contains("dry_run ? t('预计删除') : t('已删除')"));
     assert!(detail.contains("模拟完成，文件未改动"));
 }
 
@@ -22,10 +22,10 @@ fn a_trial_run_never_says_it_deleted_something() {
 fn the_result_displays_the_approved_and_reported_counts() {
     let detail = strip_comments(&read("src/components/JobDetailPanel.tsx"));
     let format = strip_comments(&read("src/format.ts"));
-    assert!(detail.contains("执行前清单有 {state.previewed} 个待删除文件"));
-    assert!(detail.contains("formatFileChanges(state)"));
+    assert!(detail.contains("t('执行前清单有')") && detail.contains("formatCount(state.previewed)") && detail.contains("t('个待删除文件')"));
+    assert!(detail.contains("formatCount(state.stats.deletes)"));
     assert!(detail.contains("names={state.deleted_files} count={state.stats.deletes}"));
-    assert!(format.contains("${deletes} 个文件"));
+    assert!(format.contains("t('{0} 个文件', formatCount(deletes))"));
 }
 
 /// 钉到**具体那一档**的源码区间：从 `const mirrorPrimary` 那一句到它自己的 `];`。
@@ -100,7 +100,7 @@ fn the_confirm_copy_states_the_premise_for_each_direction() {
     assert!(t.contains("localWins(job)"), "前提不是按方向挑出来的：{t}");
     assert!(t.contains("空目录"), "sync 还删空目录，清单是文件级的——这句不许少");
     // 那颗要说出后果，而且说的是后台那两个数（"我知道"那层复述去掉了：全程只问一次）。
-    assert!(t.contains("删这 ${preview.doomedCount} 个"), "确认按钮没带着后台那个数：{t}");
+    assert!(t.contains("t('删这 {0} 个', preview.doomedCount)"), "确认按钮没带着后台那个数：{t}");
     assert!(t.contains("假设值"), "比例阈值是假设值，不许界面把它说成量出来的");
 }
 
@@ -132,7 +132,7 @@ fn the_layer_restates_both_positions_and_which_side_gets_trimmed() {
     let t = strip_comments(&read("src/components/MirrorConfirm.tsx"));
     let s = surface_text(&t);
     assert!(t.contains("job.src") && t.contains("job.dst"), "层里没把那两条完整位置摆出来：{t}");
-    assert!(s.contains("把 ${job.dst} 修剪成 ${job.src} 那样"),
+    assert!(t.contains("t('这一趟把 {0} 修剪成 {1} 那样。', job.dst, job.src)"),
         "那一句的顺序不是「删 dst 多出来的」（镜像里 src 才是全集）：{s}");
     // 「这一趟同时会补/会拿」与「删的是哪一侧」必须都在 —— 以前它们挤在同一句里
     // （「…那样：多出来的删掉，缺的补上」），而下面两句各说了一遍，同一层里说了三遍。
@@ -256,7 +256,7 @@ fn the_confirm_layers_read_the_backend_count_not_a_row_count() {
     for file in ["src/components/MirrorConfirm.tsx", "src/components/LayerConfirm.tsx"] {
         let t = strip_comments(&read(file));
         let at = t.find("key=\"go\"").unwrap_or_else(|| panic!("{file}：页脚那颗批准的按钮不见了：{t}"));
-        let arm: String = t[at..].chars().take(400).collect();
+        let arm = t[at..].split("</Button>").next().unwrap();
         assert!(arm.contains("doomedCount"), "{file}：批准那颗上的数还是数组长度：{arm}");
         assert!(!arm.contains("doomed.length"), "{file}：批准那颗还在数行数：{arm}");
         // 标题里那个数也一样（标题是"会删掉 N 个（目标端共 M 个）"那一句）。
@@ -316,8 +316,8 @@ fn the_mirror_card_carries_a_single_button() {
         "对齐那一格上还有试跑那颗：那是一趟只给计数的重复列举：{arm}");
     assert_eq!(arm.matches("act(").count(), 1, "对齐那一格不止一颗按钮了（并排就会有人按错那颗）：{arm}");
     assert!(arm.contains("确认单向同步"), "对齐那一格唯一那颗不叫「确认单向同步」：{arm}");
-    // 反面：「只补，不删」那一格照旧两颗并排（那张没有逐条清单，试跑是它唯一的"会动哪些"）。
-    let add_from = code.find("const addPrimary").expect("界面里找不到「只补，不删」那一档");
+    // 反面：「复制（保留目标多余文件）」那一格照旧两颗并排（那张没有逐条清单，试跑是它唯一的"会动哪些"）。
+    let add_from = code.find("const addPrimary").expect("界面里找不到「复制（保留目标多余文件）」那一档");
     let add_arm = &code[add_from..add_from + code[add_from..].find("];").unwrap()];
     assert!(add_arm.contains("模拟复制") && add_arm.contains("开始复制"),
         "只补那一档被顺手一起撤了：{add_arm}");

@@ -173,7 +173,7 @@ async fn a_draft_shows_up_in_jobs_and_lookup() {
     assert_eq!(r.job("adhoc-1-sync-b").unwrap().dst, local);
 }
 
-/// **R94**：只补空缺的格子。配置里已经有「从本地补到云端」那一格时，那一格必须**还是配置那条**——
+/// **R94**：只补空缺的格子。配置里已经有「从本地复制到云端」那一格时，那一格必须**还是配置那条**——
 /// 建出第二条就是影子：界面上看不见的那条才是真会跑的那条。
 #[tokio::test]
 async fn a_draft_fills_only_the_missing_cells() {
@@ -216,8 +216,8 @@ async fn the_same_position_on_both_sides_is_refused() {
     assert!(r.jobs().is_empty(), "被拒的那一次建出了格");
 }
 
-/// 两侧都本地 ⇒ 只有「只补，不删」两格，`sync` 一格都不建（没有权威的一端就没有删除范围）。
-/// 这一档**不是拒绝**：卡照样立起来，只是「要做什么」那枚框里只剩「只补，不删」那一格。
+/// 两侧都本地 ⇒ 只有「复制」两格，`sync` 一格都不建（没有权威的一端就没有删除范围）。
+/// 这一档**不是拒绝**：卡照样立起来，只是「要做什么」那枚框里只剩「复制」那一格。
 #[tokio::test]
 async fn two_local_directories_get_no_deleting_cell() {
     let (fx, r, _g, local, _cloud) = pair("", KEEP, &[], |_, _| vec![]).await;
@@ -227,7 +227,7 @@ async fn two_local_directories_get_no_deleting_cell() {
     r.pair_draft(&local, &second).unwrap();
     assert_eq!(ids_of(&r), ["adhoc-1-copy-a", "adhoc-1-copy-b"]);
     assert_eq!(card_count(&r), 1, "两侧都本地的一对裂成了两张卡：{:?}", cells_of(&r));
-    // 清单里只有「只补，不删」那一档的两格：没有权威的一端就没有删除范围，
+    // 清单里只有「复制」那一档的两格：没有权威的一端就没有删除范围，
     // 那一档**一格都不建**（不是猜一个当权威）。缺格看得见，靠的是这里摆的是整张清单。
     assert_eq!(cells_of(&r), ["copy:a=adhoc-1-copy-a", "copy:b=adhoc-1-copy-b"],
         "两侧都本地却建出了「会删除」那一格");

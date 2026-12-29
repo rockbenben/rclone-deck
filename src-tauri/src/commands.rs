@@ -1,9 +1,11 @@
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
 use crate::config::edit;
+use crate::config::jobs::Job;
+use crate::config::AppConfig;
 use crate::error::AppError;
 use crate::gate::GateReport;
 use crate::prune::PruneReport;
@@ -55,7 +57,7 @@ pub async fn get_jobs(state: tauri::State<'_, AppState>) -> Result<Vec<JobView>,
         j, runner.blocking_owner(j), runner.last_summary(&j.id), runner.is_draft(&j.id))).collect())
 }
 
-/// 「换一对位置」：把两处位置立成一张临时卡，交回那张卡的 `pair_key`（界面拿它把右列指过去）。
+/// 「添加位置配对」：把两处位置立成一张临时卡，交回那张卡的 `pair_key`（界面拿它把右列指过去）。
 ///
 /// 这一条**不写任何文件**：立起来的卡片只活在这一趟面板里（R93/R96），要常用得走设置面那三条
 /// 里那条唯一写得进的路（R97「存成常用」跳的就是它）。哪一格缺、两处是不是同一棵树、
@@ -277,6 +279,46 @@ pub async fn open_dir(
         .and_then(|j| j.open_dir.clone())
         .ok_or_else(|| AppError::Run(RunError::Invariant(format!("任务 {id} 没有配 open_dir"))))?;
     open_folder(Path::new(&dir)).await
+}
+
+fn configured_local_folders(jobs: &[Job]) -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    let mut seen = BTreeSet::new();
+    for job in jobs {
+        let endpoints = [job.endpoint_src(), job.endpoint_dst()];
+        let extra = job.open_dir.as_deref().filter(|path| !path.trim().is_empty()).map(Path::new);
+        for path in endpoints.iter().filter_map(|endpoint| endpoint.as_local()).chain(extra) {
+            // Use native separators and ignore redundant separators without touching the disk.
+            let path: PathBuf = path.components().collect();
+            if seen.insert(path.clone()) {
+                folders.push(path);
+            }
+        }
+    }
+    folders
+}
+
+#[tauri::command]
+pub async fn list_local_folders() -> Result<Vec<PathBuf>, AppError> {
+    let file = AppConfig::load_jobs()?;
+    Ok(configured_local_folders(&file.jobs))
+}
+
+#[tauri::command]
+pub async fn open_project_homepage() -> Result<(), String> {
+    tokio::task::spawn_blocking(|| {
+        open::that_detached("https://github.com/rockbenben/rclone-deck").map_err(|error| error.to_string())
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn open_local_folder(path: String) -> Result<(), AppError> {
+    let file = AppConfig::load_jobs()?;
+    let folders = configured_local_folders(&file.jobs);
+    let Some(folder) = folders.iter().find(|folder| folder.as_path() == Path::new(&path)) else {
+        return Err(RunError::Invariant("这个目录已不在任务配置中，请重新打开目录列表。".into()).into());
+    };
+    open_folder(folder).await
 }
 
 async fn open_folder(path: &Path) -> Result<(), AppError> {
@@ -510,6 +552,50 @@ async fn running_names(state: &tauri::State<'_, AppState>) -> Vec<String> {
 /// 要约 2 秒才回 ECONNREFUSED，所以必须用超时把它压住，不能让一次轮询拖住一秒。
 async fn backend_accepts(port: u16) -> bool {
     crate::rcd::port_accepts(port, std::time::Duration::from_millis(300)).await
+}
+
+#[cfg(test)]
+mod local_folder_tests {
+    use super::configured_local_folders;
+    use crate::config::jobs::{Job, JobKind};
+    use std::path::PathBuf;
+
+    #[test]
+    fn lists_saved_local_endpoints_and_extra_folders_in_configuration_order() {
+        let job = |name: &str, src: &str, dst: &str, extra: Option<&str>| Job {
+            id: name.into(),
+            name: name.into(),
+            kind: JobKind::Copy,
+            src: src.into(),
+            dst: dst.into(),
+            open_dir: extra.map(str::to_owned),
+            manifest: None,
+        };
+        let jobs = [
+            job("上传", "D:/photos", "remote:photos", Some("D:/photos/extra")),
+            job("备份", "D:/photos/", "E:/backup", Some("D:/photos")),
+            job("下载", "remote:notes", "D:/notes", Some(" ")),
+        ];
+        let folders = configured_local_folders(&jobs);
+        assert_eq!(folders, ["D:/photos", "D:/photos/extra", "E:/backup", "D:/notes"].map(PathBuf::from));
+        #[cfg(windows)]
+        assert_eq!(folders[0].to_str(), Some(r"D:\photos"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn merges_the_same_windows_path_with_mixed_separators() {
+        let job = Job {
+            id: "photos".into(),
+            name: "相册".into(),
+            kind: JobKind::Copy,
+            src: "D:/vault/img-r2/imgprompt".into(),
+            dst: "r2:img/imgprompt".into(),
+            open_dir: Some(r"D:\vault\img-r2\imgprompt".into()),
+            manifest: None,
+        };
+        assert_eq!(configured_local_folders(&[job]), [PathBuf::from(r"D:\vault\img-r2\imgprompt")]);
+    }
 }
 
 #[cfg(test)]

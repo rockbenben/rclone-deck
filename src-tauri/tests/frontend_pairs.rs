@@ -164,7 +164,7 @@ fn the_trial_run_has_its_own_file_list() {
     let inv = strip_comments(&read("src/components/InventoryPanel.tsx"));
     // 空态那句只指**这一面上真有**的那一颗。以前它拿「先试跑」作对比 —— 那颗后来
     // 改名「模拟复制」，而对齐那一格 2026-10-05 起只剩一颗，指过去就是对着空气找下一步。
-    // 那颗自己的名字现在与卡上统一（都叫「看差异」），所以这一句指的也是它。
+    // 那颗自己的名字在空态时与卡上统一（都叫「看差异」）；出过报告之后它改叫「重新比较」。
     assert!(inv.contains("「看差异」单独算一次"), "差异那一面的空态没把路指在自己这一面上：{inv}");
     assert!(!inv.contains("列一遍"), "同一个动作在屏上又有第二个名字：{inv}");
     assert!(!inv.contains("模拟复制") && !inv.contains("先看一遍") && !inv.contains("先试跑"),
@@ -202,7 +202,7 @@ fn the_rail_says_which_task_it_is_showing() {
 /// 而同一格里隔两行就有「模式」+「方向」两枚框在说同一件事 —— 名字把它说第三遍。
 /// 那条裁定（`DESIGN.md` Known Gaps）说的是**配置里的身份不改**，该动的是这一行。
 /// 名字不是没地方去了：右列开头那一行（上一条钉着它）、设置面那一块、日志与确认层都拿它认这场动作；
-/// 临时那一格也不靠这一行说自己是临时的（位置框里那句「（临时）」与格上那句"重开面板就没了"都在，
+/// 临时那一格也不靠这一行说自己是临时的（格上那句"重开面板就没了"与那两颗出口都在，
 /// 那几处标志由 `a_draft_card_says_its_temporary_and_offers_the_two_exits_only_there` 钉着）。
 /// **撤的是配对那一格上的**名字：对账那几行没有方向框，名字就是它们唯一的称呼，留在那儿。
 #[test]
@@ -256,7 +256,7 @@ fn the_four_faces_share_one_empty_state() {
     // 走同一个渲染器：一句明面 + 细节进展开。
     for (file, want) in [
         ("src/components/InventoryPanel.tsx", "还没算过。"),
-        ("src/components/GatePanel.tsx", "还没查过。"),
+        ("src/components/GatePanel.tsx", "暂无对账结果。"),
     ] {
         let t = strip_comments(&read(file));
         assert!(t.contains(want), "{file} 的空态没说出它是还没跑过：{t}");
@@ -273,6 +273,7 @@ fn the_rail_buttons_obey_the_same_lock_as_the_card() {
     let rail = strip_comments(&read("src/components/JobContextPanel.tsx"));
     assert!(rail.contains("job.lockedBy"), "右列整个不认那道锁：{rail}");
     assert!(rail.contains("runningHint(job)"), "右列自己另编了一句锁的话：{rail}");
+    assert!(rail.contains("canInventory(job) ?"), "不支持差异比较的任务仍会显示比较按钮：{rail}");
     for file in ["src/components/GatePanel.tsx", "src/components/InventoryPanel.tsx"] {
         let t = strip_comments(&read(file));
         assert!(t.contains("<LockHint"), "{file}：那颗按钮灰着却说不出为什么：{t}");
@@ -345,7 +346,10 @@ fn the_diff_face_explains_itself_in_one_line_and_no_sixth_type_step() {
     assert!(!t.contains("Typography.Title"), "这一面又给自己加了一个标题（段控件已经写着「差异」）：{t}");
     assert!(!t.contains("Alert type=\"info\""), "解释又变回一整块 Alert（明面只能一句，细节进展开）：{t}");
     // 明面那句短到能一眼读完，长的那半段进了展开。
-    assert!(t.contains("这里只给你看，要删请走单向同步任务。"), "常驻那句的解释丢了：{t}");
+    assert!(t.contains("note={isSync ? {") && t.contains("复制会保留目标端多余的条目。")
+        && t.contains("单向同步会删除目标端多余的条目。"), "差异说明没有跟随任务类型：{t}");
+    assert!(t.contains("isSync && dstIsLocal") && t.contains("isSync && !dstIsLocal"),
+        "复制任务的差异列表不应强调待删除的一侧：{t}");
     // 列标题只写方向本身，不再"名字 + 括号把名字解释一遍"。
     assert!(t.contains("本地有、云端没有"), "两列的方向标签不见了：{t}");
     assert!(t.contains("云端有、本地没有"), "两列的方向标签不见了：{t}");
@@ -371,7 +375,7 @@ fn the_trial_button_says_out_loud_that_it_transfers_nothing() {
     let hint: String = t.chars().take(160).collect();
     assert!(t.contains("模拟复制"), "那颗本来就不在：{hint}");
     assert!(t.contains("模拟会列出预计新增或覆盖的文件，不会改动文件。"),
-        "「只补，不删」那一格的注没整句写出来（并排时按错的就是它）：{hint}");
+        "「复制（保留目标多余文件）」那一格的注没整句写出来（并排时按错的就是它）：{hint}");
     assert_eq!(t.matches("不会改动文件").count(), 1,
         "这句又出现了两处：镜像那一格卡上只剩一颗按钮，没有可错的地方，不该还跟着说一句");
     // 判据落在**结构**上：这一句由"这一格是什么模式" gate 住，不是每张卡无条件摆一份。
@@ -386,7 +390,7 @@ fn the_trial_button_says_out_loud_that_it_transfers_nothing() {
     let trial_at = code.find("act('trial'").expect("找不到试跑那一颗");
     let trial_line = &code[trial_at..trial_at + code[trial_at..].find("),\n").unwrap_or(160)];
     assert!(trial_line.contains("mode === 'add' ? ADD_MODE_NOTE"),
-        "那句注没有跟着试跑那颗走，或没有挂在'只补，不删'这一格上：{trial_line}");
+        "那句注没有跟着试跑那颗走，或没有挂在「复制（保留目标多余文件）」这一格上：{trial_line}");
     assert!(trial_line.contains("'模拟复制'"), "这一条说的不是试跑那颗：{trial_line}");
     // 「会删除」那一档的源码区间里没有这一句（挂错了地方就是让人以为按下去还会先看清清单）。
     let from = code.find("const mirrorPrimary").expect("找不到「会删除」那一档");
@@ -638,7 +642,7 @@ fn a_card_is_one_position_pair_and_its_selectors_list_only_what_exists() {
     let def = &code[code.find("export function defaultChoice").expect("找不到 defaultChoice")..];
     let add = def.find("'add'").expect("defaultChoice 里没有'add'");
     let mirror = def.find("'mirror'").expect("defaultChoice 里没有'mirror'");
-    assert!(add < mirror, "默认那一档不是「只补，不删」：重开面板会停在会删东西的那一格");
+    assert!(add < mirror, "默认那一档不是「复制（保留目标多余文件）」：重开面板会停在会删东西的那一格");
     // 方向那句在两侧同型时不许说"云端"（复制允许两侧都本地、也允许两侧都 remote）。
     let dir_from = code.find("export function directionLabel").expect("找不到 directionLabel");
     let dir_to = code.find("export function modeLabel").expect("找不到 modeLabel");
@@ -662,11 +666,11 @@ fn a_card_is_one_position_pair_and_its_selectors_list_only_what_exists() {
     assert!(!mlabel.contains("只放上去") && !mlabel.contains("会删除（镜像）"),
         "旧拼法又回来了：{mlabel}");
     assert!(dir.contains("为主（删") && dir.contains("多余的"),
-        "「让两边对齐」那一格的方向话不见了：{dir}");
-    // 方向那一句必须**跟着模式走**：「只补，不删」那一格里它是"从哪边补到哪边"，
+        "「单向同步（删除目标多余文件）」那一格的方向话不见了：{dir}");
+    // 方向那一句必须**跟着模式走**：「复制（保留目标多余文件）」那一格里它是"从哪边复制到哪边",
     // 不许沿用"删…多余的" —— 一格说法就是两种模式共用那句最重的话（操作员分不清哪个合适的来源之一）。
     assert!(dir.contains("从") && dir.contains("复制到"),
-        "「只补，不删」那一格的方向没有自己的说法：{dir}");
+        "「复制（保留目标多余文件）」那一格的方向没有自己的说法：{dir}");
     // 反向钉：那两句**各自都要按模式分叉**（两侧同型那一支 + 本地/云端那一支 = 两处）。
     // 把任何一处的 add 那一支删掉，就是"两种模式共用一句最重的话"，这里数的是分叉点本身。
     assert_eq!(dir.matches("mode === 'add'").count(), 2,
@@ -683,8 +687,8 @@ fn pair_selection_persists_positions_and_each_pairs_operation() {
     assert!(list.contains("remember(shown.key, mode, slot)"), "更改操作时应记录模式和方向");
 }
 
-/// 当前那一格脚下的按钮按**模式**摆：「只补，不删」那格两颗（模拟复制 + 开始），
-/// 「让两边对齐」那格只有一颗（它自己就叫「让两边对齐」），而且界面上任何一格都不许出现 danger/实心删除。
+/// 当前那一格脚下的按钮按**模式**摆：「复制（保留目标多余文件）」那格两颗（模拟复制 + 开始复制），
+/// 「单向同步（删除目标多余文件）」那格只有一颗（它自己就叫「确认单向同步」），而且界面上任何一格都不许出现 danger/实心删除。
 /// 两格的名字与方向那两句都不许在这一面现编：取 `pairs.ts` 的那两处
 /// （`a_card_is_one_position_pair_and_its_selectors_list_only_what_exists` 钉的是词只在那一处）。
 ///
@@ -760,7 +764,7 @@ fn the_pairs_face_has_one_button_to_pick_a_new_pair() {
     let tight = t.split_whitespace().collect::<Vec<_>>().join("");
     let clip = tight.chars().take(200).collect::<String>();
     assert!(tight.contains("添加位置配对"), "跑的那一面没有立卡的那一颗：{clip}");
-    let pos_at = tight.find("aria-label=\"位置\"")
+    let pos_at = tight.find("aria-label={t('位置')}")
         .unwrap_or_else(|| panic!("找不到位置那一枚下拉：{clip}"));
     let cell_at = tight.find("renderCell(shown)")
         .unwrap_or_else(|| panic!("找不到当前那一格那一段：{clip}"));
@@ -792,7 +796,7 @@ fn the_draft_layer_takes_two_positions_and_shows_the_refusal_itself() {
     assert_eq!(count_in(&tight, "<Input"), 1, "路径框被抄成两份（一行一份、由同一个 helper 画）：{clip}");
     assert_eq!(count_in(&tight, "<Select"), 1, "位置选择框被抄成两份：{clip}");
     for label in ["这一侧", "那一侧"] {
-        assert!(tight.contains(&format!("row('{label}'")), "那一行没被画出来：{label}");
+        assert!(tight.contains(&format!("row(t('{label}')")), "那一行没被画出来：{label}");
     }
     // 可及名由行标签带进那两个框（读屏里不许剩"编辑框 1/2"这种无名控件）。
     assert!(tight.contains("aria-label={label}"), "框没有可及名：{clip}");
@@ -925,19 +929,19 @@ fn saving_a_draft_card_reuses_the_existing_settings_form() {
 ///
 /// **2026-10-09：三枚并成两枚。** 「模式」+「方向」两枚的话要**拼起来**才是这一格的真名，
 /// 而拼错拼出来的仍是一句通顺的话 —— 读者没有任何地方能发现自己拼错了。改成一枚「要做什么」
-/// 之后，一个选项自己就是一个完整意图（「只补，不删 —— 从本地补到云端」）。所以这条的
+/// 之后，一个选项自己就是一个完整意图（「复制（保留目标多余文件） —— 从本地复制到云端」）。所以这条的
 /// 判据从"三枚"改成"两枚"，**要守的性质没变**：同一属性仍然只有一枚下拉。
 #[test]
 fn the_pairs_face_has_one_selector_per_attribute_and_no_card_list() {
     let t = strip_comments(&read("src/components/JobListView.tsx"));
     for name in ["位置", "要做什么"] {
-        let anchor = format!("aria-label=\"{name}\"");
+        let anchor = format!("aria-label={{t('{name}')}}");
         assert_eq!(count_in(&t, &anchor), 1,
             "「{name}」那一枚下拉不止一个（相同属性的下拉就该只有一个）：{t}");
     }
     // 反向钉：并成一枚之后，**旧的两枚不许悄悄长回来**（它们各自都会被当成新的属性）。
     for gone in ["模式", "方向"] {
-        let anchor = format!("aria-label=\"{gone}\"");
+        let anchor = format!("aria-label={{t('{gone}')}}");
         assert_eq!(count_in(&t, &anchor), 0, "「{gone}」那一枚又长回来了：{t}");
     }
     // 卡列表整段没了：不是"留着但藏起来"。
@@ -946,7 +950,7 @@ fn the_pairs_face_has_one_selector_per_attribute_and_no_card_list() {
     assert!(!t.contains("useState<Filter>"), "「只看」那枚筛选器回来了（它就是第四枚下拉）：{t}");
     // 对账那一小段仍然在，而且排在当前那一格**之后**：能删东西的那一格先看见，
     // 只读的对账垫底（这条判据从"两段卡的先后"搬到这里，没丢）。
-    let cell = t.find("aria-label=\"位置\"").expect("位置那一枚下拉不见了");
+    let cell = t.find("aria-label={t('位置')}").expect("位置那一枚下拉不见了");
     let gates_at = t.find("items={gates}").unwrap_or_else(|| panic!("对账那一段没了：{t}"));
     assert!(cell < gates_at, "对账排到了当前那一格前面：{t}");
     // 两段都是真的按数据切出来的：配对走 groupJobs 的产物，对账走它交回的 gates。
@@ -992,10 +996,18 @@ fn the_position_selector_labels_each_pair_by_a_short_unique_name() {
     // 短名是**说法**，不是判据：认路径在哪一侧仍然只读后台那两枚标志。
     assert!(!pair_ts.contains(".match(") && !pair_ts.contains("RegExp"),
         "pairs.ts 里出现了路径正则：哪一侧是本地该读 aIsLocal（R69 那条禁令仍然算数）");
-    // 短名只说**一遍**：位置那一枚下拉的每一项就是它；格子里不再复述一次标题，
+    // 短名只说**一遍**：位置那一枚下拉的每一项就是 `aLabel ↔ bLabel`；格子里不再复述一次标题，
     // 而是交出完整那两条路径（挑错一家靠全文认，不靠猜那一小截）。
+    // 任务名**不进**这一枚框（DESIGN.md「框里=短名与模式与方向」「格上不写任务名」）：
+    // 2026-11-29 那一版把选项换成了任务名，于是设置面「分组标题就是下拉里那一句」跟着断，
+    // 真窗口驱动器也点不中任何一对。证人钉的是这一条 —— 选项只有一份来源，且那一份是短名。
     let view = strip_comments(&read("src/components/JobListView.tsx"));
-    assert!(view.contains("${p.aLabel} ↔ ${p.bLabel}"), "位置那一项不是用短名摆的：{view}");
+    assert!(view.contains("label: `${p.aLabel} ↔ ${p.bLabel}`"),
+        "位置选项没有使用 pairs.ts 那一处统一算的短名：{view}");
+    assert!(!view.contains("positionOptions") && !pair_ts.contains("positionOptions"),
+        "位置选项又长出第二套构造（任务名那一版）：{view}");
+    assert!(!pair_ts.contains("g.name ||= j.name.trim()"),
+        "配对分组又去记任务名了（下拉按短名，任务名属于右列）：{pair_ts}");
     assert!(!view.contains("<span>{g.aLabel}"), "格子里又把短名复述了一遍（下拉刚说过）：{view}");
     assert!(view.contains("job.src") && view.contains("job.dst"),
         "短名换掉了标题，但完整那一对位置没在这一格里写出来：{view}");
@@ -1026,15 +1038,15 @@ fn a_cell_is_always_selected_and_the_rail_follows_it() {
 /// 试跑的进度面不许写「已传」。
 ///
 /// 试跑一个字节都没写，读数仍是 rclone 算出来的计划数。屏幕上方已经写着
-/// 「做完了 · 这一趟没动任何文件」，下方若还写「已传 1 / 1 个文件」，同一屏就自相矛盾，
+/// 「模拟完成，文件未改动」，下方若还写「已传 1 / 1 个文件」，同一屏就自相矛盾，
 /// 而"到底传没传"正是操作员按下一步之前要判断的事。标签按 `dry_run` 分叉（`running` 与
 /// `done` 两档都读它，不能等终态才改口）。
 #[test]
 fn a_trial_run_never_says_the_files_were_already_sent() {
     let detail = strip_comments(&read("src/components/JobDetailPanel.tsx"));
-    assert!(detail.contains("dryRun ? '会传 / 共' : '已传 / 共'"),
+    assert!(detail.contains("dryRun ? t('会传 / 共') : t('已传 / 共')"),
         "试跑与真跑共用「已传」这个标签：{detail}");
-    assert!(detail.contains("dryRun ? '要动的数据量' : '数据量'"),
+    assert!(detail.contains("dryRun ? t('要动的数据量') : t('数据量')"),
         "试跑的数据量标签仍在说已经发生的事：{detail}");
     assert!(detail.contains("state?.state === 'running' ? state.dry_run"),
         "试跑进行中没有读后台带的 dry_run（只改终态那一帧等于整段都在说「已传」）：{detail}");

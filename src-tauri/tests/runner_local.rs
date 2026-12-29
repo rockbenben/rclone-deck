@@ -404,6 +404,21 @@ async fn copy_into_a_directory_holding_an_orphan_deletes_nothing() {
 }
 
 #[tokio::test]
+async fn copy_keeps_paths_evicted_from_rclones_final_transfer_history() {
+    let fx = Fx::new();
+    let expected: Vec<_> = (0..130).map(|n| format!("{n:03}.txt")).collect();
+    for name in &expected {
+        std::fs::write(fx.src().join(name), [0u8; 4096]).unwrap();
+    }
+    let job = job_at("copy", JobKind::Copy, &fwd(&fx.src()), &fwd(&fx.dst()));
+    let (runner, _guard) = setup_with_flags(fx.root(), vec![job], vec!["--bwlimit=64k".into()]).await;
+    let result = runner.run_copy("copy", false).await.unwrap();
+    let TaskState::Done { copied_files, .. } = result else { panic!("期望 Done，实际 {result:?}") };
+    assert_eq!(copied_files, expected);
+    runner.shutdown_rcd().await.unwrap();
+}
+
+#[tokio::test]
 async fn the_same_fixture_under_sync_kind_reports_the_orphan_as_a_delete_in_the_trial_run() {
     // 上一条的常驻"故意破坏"版：同一套夹具换成 sync，试跑必须说出它要删掉那个孤儿——
     // 否则上一条的 `deletes == 0` 就退化成恒真断言。

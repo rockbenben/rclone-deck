@@ -1,5 +1,23 @@
 import { App as AntdApp, ConfigProvider } from 'antd';
-import zhCN from 'antd/locale/zh_CN';
+import locale_enUS from 'antd/locale/en_US';
+import locale_zhCN from 'antd/locale/zh_CN';
+import locale_zhTW from 'antd/locale/zh_TW';
+import locale_ja from 'antd/locale/ja_JP';
+import locale_ko from 'antd/locale/ko_KR';
+import locale_es from 'antd/locale/es_ES';
+import locale_ptBR from 'antd/locale/pt_BR';
+import locale_fr from 'antd/locale/fr_FR';
+import locale_de from 'antd/locale/de_DE';
+import locale_it from 'antd/locale/it_IT';
+import locale_ru from 'antd/locale/ru_RU';
+import locale_ar from 'antd/locale/ar_EG';
+import locale_hi from 'antd/locale/hi_IN';
+import locale_id from 'antd/locale/id_ID';
+import locale_th from 'antd/locale/th_TH';
+import locale_tr from 'antd/locale/tr_TR';
+import locale_vi from 'antd/locale/vi_VN';
+import locale_bn from 'antd/locale/bn_BD';
+import { useLanguage } from './i18n';
 
 import { Panel } from './Panel';
 import { antdTheme, useTheme } from './theme';
@@ -16,8 +34,9 @@ import { antdTheme, useTheme } from './theme';
  */
 export default function App() {
   const [theme] = useTheme();
+  const [language] = useLanguage();
   return (
-    <ConfigProvider locale={zhCN} theme={antdTheme(theme)}>
+    <ConfigProvider locale={{ 'en': locale_enUS, 'zh-CN': locale_zhCN, 'zh-TW': locale_zhTW, 'ja': locale_ja, 'ko': locale_ko, 'es': locale_es, 'pt-BR': locale_ptBR, 'fr': locale_fr, 'de': locale_de, 'it': locale_it, 'ru': locale_ru, 'ar': locale_ar, 'hi': locale_hi, 'id': locale_id, 'th': locale_th, 'tr': locale_tr, 'vi': locale_vi, 'bn': locale_bn }[language]} direction={language === 'ar' ? 'rtl' : 'ltr'} theme={antdTheme(theme)}>
       <AntdApp>
         <Panel />
       </AntdApp>

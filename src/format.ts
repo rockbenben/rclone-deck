@@ -1,4 +1,5 @@
-import type { BrowserEntry, TaskState } from './types';
+import { t, currentLocale } from './i18n';
+import type { BrowserEntry, JobKind, StatsView, TaskState } from './types';
 
 /** 相对名的最后一段。清单行上的名字是**根内相对名**（`pics/2026/a.webp`），
  *  而界面上"这一层里有什么"那一格只该摆最后那一段 —— 前面那几段面包屑已经说过了。
@@ -10,23 +11,34 @@ export function baseName(name: string): string {
 
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  const i = Math.min(units.length - 1, Math.floor(Math.log2(n) / 10));
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB', 'EiB'];
+  const i = Math.max(0, Math.min(units.length - 1, Math.floor(Math.log2(n) / 10)));
   const v = n / 2 ** (10 * i);
-  return `${i === 0 ? v.toFixed(0) : v.toFixed(v < 10 ? 2 : 1)} ${units[i]}`;
+  const digits = i === 0 && v >= 1 ? 0 : v < 10 ? 2 : 1;
+  return `${v.toFixed(digits)} ${units[i]}`;
 }
 
-export function formatFileChanges({ stats, dry_run }: Extract<TaskState, { state: 'done' }>): string {
+export function formatCount(n: number): string {
+  return n.toLocaleString(currentLocale());
+}
+
+export function hasFileChanges({ transfers, deletes, deletedDirs }: StatsView): boolean {
+  return transfers > 0 || deletes > 0 || deletedDirs > 0;
+}
+
+export function formatFileChanges({ stats, dry_run }: Extract<TaskState, { state: 'done' }>, kind: JobKind): string {
   const { transfers, bytes, deletes, deletedDirs } = stats;
-  if (transfers === 0 && deletes === 0 && deletedDirs === 0) {
-    return dry_run ? '没有需要复制或删除的文件' : '本次没有复制或删除文件';
+  if (!hasFileChanges(stats)) {
+    if (kind === 'copy') return dry_run ? t('没有需要复制的文件') : t('本次没有复制文件');
+    return dry_run ? t('没有需要复制或删除的文件') : t('本次没有复制或删除文件');
   }
-  const copied = `${dry_run ? '预计复制' : '已复制'} ${transfers} 个文件`;
-  const deleted = `${dry_run ? '预计删除' : '已删除'} ${deletes} 个文件`;
-  return [
-    transfers > 0 ? `${copied}（${formatBytes(bytes)}）` : copied,
-    deletedDirs > 0 ? `${deleted}、${deletedDirs} 个目录` : deleted,
-  ].join(' · ');
+  const changes: string[] = [];
+  if (transfers > 0) changes.push(t('{0} {1} 个文件（{2}）', dry_run ? t('预计复制') : t('已复制'), formatCount(transfers), formatBytes(bytes)));
+  if (deletes > 0 || deletedDirs > 0) {
+    const deleted = [deletes > 0 && t('{0} 个文件', formatCount(deletes)), deletedDirs > 0 && t('{0} 个目录', formatCount(deletedDirs))];
+    changes.push(`${dry_run ? t('预计删除') : t('已删除')} ${deleted.filter(Boolean).join('、')}`);
+  }
+  return changes.join(' · ');
 }
 
 export function formatSpeed(bytesPerSec: number): string {
@@ -44,9 +56,9 @@ export function formatDuration(sec: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const r = s % 60;
-  if (h > 0) return `${h} 小时 ${m} 分`;
-  if (m > 0) return `${m} 分 ${r} 秒`;
-  return `${r} 秒`;
+  if (h > 0) return t('{0} 小时 {1} 分', h, m);
+  if (m > 0) return t('{0} 分 {1} 秒', m, r);
+  return t('{0} 秒', r);
 }
 
 /** 与后台的图片扩展名列表一致，供缩略图和网格共用。 */

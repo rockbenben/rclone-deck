@@ -13,7 +13,7 @@ use std::path::PathBuf;
 // `abandoned` 用的是 std 的锁（不是下面 tokio 那个同名 `Mutex`）：R48 之后往里头存 guard 的
 // 是 `Inflight::Drop`，而 `Drop` 里不能 await。别名只给这一个字段用，其余表锁照旧。
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use thiserror::Error;
@@ -37,17 +37,14 @@ pub const POLL_INTERVAL: Duration = Duration::from_millis(500);
 /// 只对**读**生效。提交不重试：超时的那次可能已经落地，重试会起两个 job 打同一对目录。
 pub const RC_RETRIES: u32 = 3;
 
-/// 一次「在跑」里面的两段。**列清单**那一段两侧各列举一次、一个东西都还没改；
-/// **传输**那一段 rclone 的 job 已经在动那两棵树。
-///
-/// 为什么要分开说（操作员那句「不该让用户等结果」）：对齐按下确认之后先要列一趟两侧
-/// （真库上几十秒），那一段屏上以前**什么都不说**；而「传输进行中，别关窗」那一句在那个时候
-/// 是个善意的谎 —— 那时关窗什么都不会打断。分开之后每一段说各自那一句。
+/// 同步依次列举两侧、复制文件、复核并逐个删除已批准的路径。
+/// 复制和模拟任务直接进入传输阶段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TaskPhase {
     Listing,
     Transferring,
+    Deleting,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -612,6 +609,7 @@ impl Runner {
     // ---------------------------------------------------------- copy / sync
 
     pub async fn run_copy(&self, id: &str, dry_run: bool) -> Result<TaskState, RunError> {
+        let started_at = Instant::now();
         // 交出具体的 `Job`（R93：查表要能同时看配置与临时表），这里借给它 ——
         // 下面几十处 `&Job` 参数与 `job.xxx` 读法一行不改。
         let job = &self.lookup(id)?;
@@ -620,23 +618,12 @@ impl Runner {
         // `abandoned` 那条登记——但一次被拒的动作连这把键都不该短暂碰过）；`open_log` 之后的早退
         // 会在日志目录里落一个这个任务从没跑过的文件。两者都是"被拒绝的动作产生了副作用"。
         transport_kind_gate(&job.kind, &job.name, dry_run).map_err(RunError::Invariant)?;
-        // `&job.kind`：`JobKind` 不是 `Copy`（Task 2 的派生只有 Debug/Clone/PartialEq/Eq），
-        // 按值 match 会想把 `job` 里的这个字段搬走——`job` 是 `&Job`，E0507。
-        let method = match &job.kind {
-            JobKind::Copy => "sync/copy",
-            JobKind::Sync => "sync/sync",
-            // 编译器不知道上面那道门已经把这一档拒干净了（它只看函数签名，不读返回值），
-            // 所以这里必须留一条把 match 补穷尽。话术继续走 `JobKind::word()`：
-            // 不许退回 `{other:?}` 那种 Debug 写法——那是把枚举名印给操作员。
-            other => return Err(RunError::Invariant(format!(
-                "「{}」是{}任务，这个入口跑不了", job.name, other.word()))),
-        };
         // 锁**交给 transfer 管**：这条任务的真生命周期是 rclone 的 job，不是这个函数体。
         // `previewed` 传 `None`：copy 这条路（含对齐的试跑）都不是走确认进来的，没有"人确认过的那份清单"
         // 可比，`None` 意味着"这不是对齐实删"，绝不能当 0（那会把只增的 copy 也误判成违约）。
         let guard = self.acquire(job).await?;
         let log = self.open_log(job).await?;
-        self.transfer(job, method, dry_run, &log, guard, None).await
+        self.transfer(job, dry_run, &log, guard, None, started_at).await
     }
 
     pub async fn run_gate(&self, id: &str) -> Result<GateReport, RunError> {
@@ -1184,6 +1171,7 @@ impl Runner {
     ///    ——两侧计数还说得通、但删除候选换了人；
     /// 4. 全过才 `transfer(..., previewed = Some(那份清单的条数))`，把预览数作为数据带出去。
     pub async fn run_mirror(&self, id: &str, token: &str) -> Result<TaskState, RunError> {
+        let started_at = Instant::now();
         // 交出具体的 `Job`（R93：查表要能同时看配置与临时表），这里借给它 ——
         // 下面几十处 `&Job` 参数与 `job.xxx` 读法一行不改。
         let job = &self.lookup(id)?;
@@ -1260,7 +1248,7 @@ impl Runner {
             ("list_secs", list_secs.to_string()),
         ]).map_err(|e| RunError::Io(e.to_string()))?;
 
-        self.transfer(job, "sync/copy", false, &log, guard, Some(&approved)).await
+        self.transfer(job, false, &log, guard, Some(&approved), started_at).await
     }
 
     // ---------------------------------------------------------- 共用部件
@@ -1371,18 +1359,18 @@ impl Runner {
     /// `Queued`/`Running`，而操作员看到的是一条和状态无关的 `Io` 错误。
     ///
     /// 裁定 R53：R51 版这里的 `include: &[String]` 参数与它的重复键编码**已删**。
-    /// 裁定 R58：prune 执行侧（逐 key `operations/deletefile`）也已整体删除，
-    /// `sync/sync` 只服务 `kind = sync` 的整对齐任务 —— **在传输这一条路上**它是唯一的删除路径
-    /// （浏览器那一面另有按名删除 / purge / rmdir，它们不经过 `transfer`，各自有闸与证人）。
+    /// `sync/sync` 只用于模拟同步。实际同步在复制成功后按批准的清单逐项删除。
     async fn transfer(
         &self,
         job: &Job,
-        method: &str,
         dry_run: bool,
         log: &TaskLog,
         guard: MultiGuard,
         approved_deletions: Option<&BTreeSet<String>>,
+        started_at: Instant,
     ) -> Result<TaskState, RunError> {
+        // A real sync copies first and then deletes only approved paths.
+        let method = if dry_run && job.kind == JobKind::Sync { "sync/sync" } else { "sync/copy" };
         let io = |e: std::io::Error| RunError::Io(e.to_string());
         let previewed = approved_deletions.map(BTreeSet::len);
         let destination = job.endpoint_dst();
@@ -1463,6 +1451,9 @@ impl Runner {
 
         let group = format!("job/{}", ack.jobid);
         let mut retry_warned = false;
+        let mut copied_files = BTreeSet::new();
+        let mut deleted_files = BTreeSet::new();
+        let mut sampled_counts = (0, 0);
         loop {
             tokio::time::sleep(POLL_INTERVAL).await;
 
@@ -1486,7 +1477,8 @@ impl Runner {
             };
 
             if let Ok(stats) = self.rcd.client.core_stats(&group).await {
-                let view = stats.view();
+                let mut view = stats.view();
+                view.elapsed_time = started_at.elapsed().as_secs_f64();
                 if view.bytes > 0 || view.transfers > 0 || view.deletes > 0 || view.deleted_dirs > 0 {
                     self.invalidate_after_write(&touched, &mut invalidated).await;
                 }
@@ -1509,6 +1501,12 @@ impl Runner {
                 self.set_state(&job.id, TaskState::Running {
                     phase: TaskPhase::Transferring, jobid: Some(ack.jobid), stats: Some(view), dry_run,
                 }).await;
+                let counts = (stats.transfers, stats.deletes);
+                if !status.finished && counts != sampled_counts
+                    && self.collect_transfer_paths(&group, dry_run, &mut copied_files, &mut deleted_files).await
+                {
+                    sampled_counts = counts;
+                }
             }
 
             if !status.finished {
@@ -1575,26 +1573,14 @@ impl Runner {
             if view.bytes > 0 || view.transfers > 0 {
                 self.invalidate_after_write(&touched, &mut invalidated).await;
             }
-            // rclone retains only recent records. Counts stay authoritative if names are missing.
-            let mut copied_files = BTreeSet::new();
-            let mut deleted_files = BTreeSet::new();
             if view.transfers > 0 || view.deletes > 0 {
-                let records = tokio::time::timeout(
-                    Duration::from_secs(2), self.rcd.client.core_transferred(&group),
-                ).await.ok().and_then(Result::ok).unwrap_or_default();
-                for record in records {
-                    if record.error.is_some_and(|error| !error.is_empty()) {
-                        continue;
-                    }
-                    if !record.checked && record.what == "transferring" {
-                        copied_files.insert(record.name);
-                    } else if dry_run && record.what == "deleting" {
-                        deleted_files.insert(record.name);
-                    }
-                }
+                self.collect_transfer_paths(&group, dry_run, &mut copied_files, &mut deleted_files).await;
             }
             let mut finished_guard = _confirmed_finished;
             if let Some(names) = approved_deletions.filter(|names| !names.is_empty()) {
+                self.set_state(&job.id, TaskState::Running {
+                    phase: TaskPhase::Deleting, jobid: Some(ack.jobid), stats: None, dry_run,
+                }).await;
                 let guard = finished_guard.take().expect("提交成功后的整组锁");
                 match self.delete_mirror_files(job, names, &touched, log, guard).await {
                     Ok((deleted, guard)) => {
@@ -1615,6 +1601,7 @@ impl Runner {
                 }
             }
             let _finished_guard = finished_guard;
+            view.elapsed_time = started_at.elapsed().as_secs_f64();
             let state = TaskState::Done {
                 jobid: ack.jobid, stats: view.clone(), dry_run, previewed,
                 copied_files: copied_files.into_iter().collect(),
@@ -1639,6 +1626,29 @@ impl Runner {
             ]).map_err(log_failed)?;
             return Ok(state);
         }
+    }
+
+    // Snapshots cover only rclone's recent records. Keep paths from earlier polls
+    // even when later transfers or checks have displaced them.
+    async fn collect_transfer_paths(&self, group: &str, dry_run: bool,
+        copied_files: &mut BTreeSet<String>, deleted_files: &mut BTreeSet<String>,
+    ) -> bool {
+        let Ok(Ok(records)) = tokio::time::timeout(
+            Duration::from_secs(2), self.rcd.client.core_transferred(group),
+        ).await else {
+            return false;
+        };
+        for record in records {
+            if record.error.is_some_and(|error| !error.is_empty()) {
+                continue;
+            }
+            if !record.checked && record.what == "transferring" {
+                copied_files.insert(record.name);
+            } else if dry_run && record.what == "deleting" {
+                deleted_files.insert(record.name);
+            }
+        }
+        true
     }
 
     /// 只有**读**按 spec §6 退避重试，而且只有超时/传输故障值得再试一次：

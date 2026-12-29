@@ -1,8 +1,9 @@
+import { t } from '../i18n';
 import { Image, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import { previewLocalImage, previewPaneImage } from '../api';
-import { errNote } from '../errors';
+import { errNote, plainNote, noteDescription } from '../errors';
 import { looksLikeImage } from '../format';
 import type { ShortNote } from '../types';
 
@@ -21,8 +22,7 @@ import type { ShortNote } from '../types';
 export function ThumbCell({ jobId, name, fs, prefix = '', auto = false, box = 72 }:
   { jobId?: string; name: string; fs?: string; prefix?: string; auto?: boolean; box?: number }) {
   const [url, setUrl] = useState<string | null>(null);
-  // 「看不了」要说得出为什么，而那一句只有后台有（超上限 / 形状画不出来 / 读不出来）。
-  // 界面不自己分类，也不设备用文案：把后台那两段原样留着，格子上给短的那句。
+  // 读取失败沿用后台原因。WebView 解码失败时也保留文件名和缩略图位置。
   const [why, setWhy] = useState<ShortNote | null>(null);
   const [loading, setLoading] = useState(false);
   const [seen, setSeen] = useState(false);
@@ -94,40 +94,31 @@ export function ThumbCell({ jobId, name, fs, prefix = '', auto = false, box = 72
     return null;
   }
 
-  if (why !== null) {
-    // 读不出来时交回那两个字，而不是留一个破图：这一格的信息是"这张看不了"，
-    // 名字那一行由格子的外面写。那一句为什么**由后台说**（超上限 / 形状画不出来 /
-    // 读不出来是三种不同的处置），界面不替它分类成"太大"那种两个字 —— 那是第二份口径。
-    // 全文挂原生 title（规程 R68）。
-    return (
-      <Typography.Text type="secondary" className="fs-caption"
-        title={why.detail === '' ? why.short : `${why.short}\n${why.detail}`}>
-        看不了
-      </Typography.Text>
-    );
-  }
-
   // 网格那一格要在**观察器的观察点上**是那一方块，别的都是普通的行内容。
-  const inner = url !== null ? (
+  const inner = why !== null ? (
+    <Typography.Text type="secondary" className="fs-caption"
+      title={noteDescription(why)}>{t('看不了')}</Typography.Text>
+  ) : url !== null ? (
     <Image
       src={url} alt={name} width={box} height={box} className="thumb-preview"
+      onError={() => {
+        setUrl(null);
+        setWhy(plainNote('无法解码这张图片。'));
+      }}
       // 圆角与裁切在 `styles.css` 的 `.thumb-preview` 里，不在这儿写 `style`：
       // 全仓的圆角都在那一个文件（组件里写圆角是 `frontend_theme.rs` 禁的那件事），
       // 而且 `ThumbCell` 已登记进那道闸的名单——它现在看得见这个文件了。
       // 点开看大图：网格里那几格只是"有哪些图"的答案，看清全貌才是目的。
-      preview={{ mask: '看大图' }}
+      preview={{ mask: t('看大图') }}
     />
   ) : auto ? (
     <Typography.Text type="secondary" className="fs-caption">
-      {loading ? '读着…' : ''}
+      {loading ? t('读着…') : ''}
     </Typography.Text>
   ) : (
-    <Typography.Text
-      className="fs-code" role="button" style={{ cursor: loading ? 'default' : 'pointer' }}
-      onClick={() => { if (!loading) { void fetchImage(); } }}
-    >
-      {loading ? '读着…' : '看看'}
-    </Typography.Text>
+    <button type="button" className="note-toggle fs-code" disabled={loading} onClick={() => void fetchImage()}>
+      {loading ? t('读着…') : t('看看')}
+    </button>
   );
 
   if (!auto) return inner;

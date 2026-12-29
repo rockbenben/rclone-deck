@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { Alert, Typography } from 'antd';
 import type { ReactNode } from 'react';
 
@@ -43,8 +44,7 @@ export function ResultDock(props: {
             {detail}
             {logPath !== '' && (
               <div>
-                <Typography.Text type="secondary" className="fs-note">
-                  日志{' '}
+                <Typography.Text type="secondary" className="fs-note">{t('日志')}{' '}
                   <Typography.Text className="num" copyable={{ text: logPath }}>{tailOf(logPath)}</Typography.Text>
                 </Typography.Text>
               </div>

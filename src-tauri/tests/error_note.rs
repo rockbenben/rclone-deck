@@ -72,6 +72,14 @@ fn our_own_human_sentences_pass_through_without_a_redundant_expander() {
 }
 
 #[test]
+fn a_dns_lookup_error_has_a_specific_summary_and_keeps_the_original() {
+    let raw = "operation error S3: ListObjectsV2, dial tcp: lookup s3.example.com: no such host";
+    let note = rclone_deck_lib::note::note_for_text(raw);
+    assert_eq!(note.short, "暂时无法解析云端域名。请检查网络或代理后重试。");
+    assert_eq!(note.detail, raw);
+}
+
+#[test]
 fn an_unrecognized_internal_string_is_not_dressed_up_as_a_known_reason() {
     // 认不出的**不编**：摘要只能说"没做成"，不许猜一个原因（`rmdir_refusal` 那一条的口径）。
     // 反面半边很重要：编一句"不是空的"比不给解释更坏，因为它会把人指到错的地方去。
@@ -167,4 +175,12 @@ fn the_startup_reason_is_stored_bare_so_the_shell_is_never_doubled() {
     assert_eq!(shown.matches("面板没能进入可用状态").count(), 1, "外壳不止一层：{shown}");
     assert!(shown.contains("TOML parse error at line 5"),
         "原因被外壳挤掉了（操作员得看得见坏在哪）：{shown}");
+}
+
+#[test]
+fn missing_rclone_guidance_is_not_hidden_by_markers_in_its_path() {
+    let raw = "那个位置上没有 rclone 可执行文件：D:/rcd/token/rclone.exe。去「设置」里「rclone 程序在哪」那一格，填本机 rclone 的完整路径，填完重开面板。";
+    let note = rclone_deck_lib::note::note_for_text(raw);
+    assert_eq!(note.short, raw);
+    assert!(note.detail.is_empty());
 }

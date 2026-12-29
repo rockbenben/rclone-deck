@@ -63,7 +63,7 @@ node tools/ui-acceptance.mjs --home=A --from=0 --to=20 --out=docs/superpowers/ev
 **跑它之前有三个坑（2026-10-09 每一个都踩了）：**
 
 1. **必须在仓根跑。** `tools/cdp-endpoint.mjs` 从 `process.cwd()` 找 `src-tauri/tauri.conf.json`，`--out` 也是相对路径 —— 在别处跑要么找不到模块，要么把报告写到别处去。
-2. **debug 版面板要 `npm run dev` 开着。** `tauri.conf.json` 里 debug 走 `devUrl: http://localhost:1420`、`release` 走 `frontendDist`。用 `cargo build` 出来的 debug exe **没起 vite 就会开出一张 `ERR_CONNECTION_REFUSED` 的白窗**，而驱动器 30 秒后报的是「界面还没挂上（没有"配好的位置"那个分段控件）」—— 读起来像界面坏了，坏的是**没开的前端**。要么先 `npm run dev`，要么用 `tools\ui-launch.cmd A src-tauri\target\release\rclone-deck.exe`（那个把 `dist/` 嵌进去了）。
+2. **debug 版面板要 `npm run dev` 开着。** `tauri.conf.json` 里 debug 走 `devUrl: http://localhost:1420`、`release` 走 `frontendDist`。用 `cargo build` 出来的 debug exe **没起 vite 就会开出一张 `ERR_CONNECTION_REFUSED` 的白窗**，而驱动器 30 秒后报的是「界面还没挂上（没有"文件任务"那个分段控件）」—— 读起来像界面坏了，坏的是**没开的前端**。要么先 `npm run dev`，要么用 `tools\ui-launch.cmd A src-tauri\target\release\rclone-deck.exe`（那个把 `dist/` 嵌进去了）。
 3. **改了前端要重新 `npm run build`。** Tauri 把 `dist/` **编进 exe**，前端改了不重编，跑的还是旧界面。
 
 **rcd 的端口不用你管**（2026-10-10 起）。两处各挑一次，用的是同一套判据：

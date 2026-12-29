@@ -1,8 +1,10 @@
+import { t, backendText } from '../i18n';
 import { Alert, App as AntdApp, Button, Input, Modal, Space, Typography } from 'antd';
+import type { InputRef } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import * as api from '../api';
-import { errNote, plainNote } from '../errors';
+import { errNote, plainNote, noteDescription } from '../errors';
 import { baseName } from '../format';
 import { isRecord, useStoredJson } from '../prefs';
 import { BrowserPane } from './BrowserPane';
@@ -14,7 +16,7 @@ import type { BrowserEntry, BrowserListing, BrowserPreview, RemoteRef, RunReport
 type Side = 'local' | 'remote';
 
 const other = (side: Side): Side => (side === 'local' ? 'remote' : 'local');
-const SIDE_TITLE: Record<Side, string> = { local: '本地目录', remote: '远端' };
+const SIDE_TITLE: Record<Side, string> = { get local() { return t('本地目录'); }, get remote() { return t('远端'); } };
 
 /** 一栏站的位置：发进后台的那个 `fs`（后台给什么就传回什么，见 `RemoteRef.id`）+ 相对根的前缀。 */
 interface BrowserLocation { fs: string | null; prefix: string }
@@ -73,7 +75,7 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
   const say = useCallback((label: string, note: ShortNote) => {
     notification.error({
       message: label,
-      description: note.detail === '' ? note.short : `${note.short}\n${note.detail}`,
+      description: noteDescription(note),
       duration: 10,
     });
   }, [notification]);
@@ -94,6 +96,7 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
   const [layerError, setLayerError] = useState<ShortNote | null>(null);
   const [naming, setNaming] = useState<Naming | null>(null);
   const [namingError, setNamingError] = useState<ShortNote | null>(null);
+  const namingInput = useRef<InputRef>(null);
   // 一次列不出来、一次被拒，那句原因要**留在屏幕上**：那条 toast 十几秒就自己没了（`duration: 10`），
   // 而那时界面剩下的
   // 是一栏空的表 —— "这一层是空的"与"这一层列不出来"在只有一条 toast 的界面里长得一模一样。
@@ -113,9 +116,6 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
 
   /** 动成了一次 = 上一次那句「没改成」就作废。少这一步，屏幕会在刚删完东西之后说什么都没改成。 */
   const commit = useCallback((side: Side, r: RunReport) => {
-    // 点中的那一个可能已经被这次动作搬走或删掉了：留着它，对面那颗「上传到这里」/「移到这里」
-    // 就亮着并指向一份已经不存在的清单（后台会拦，但那一格界面自己说不清）。
-    setPicked(null);
     setResult({ side, report: r });
   }, []);
 
@@ -134,12 +134,15 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
     if (next.fs === null || next.fs === '') return;
     try {
       const listing = await api.browserList(next.fs, next.prefix);
-      if (request === listRequests.current[side]) setPane(side, { ...next, listing });
+      if (request !== listRequests.current[side]) return;
+      // 复制别的文件不会使当前选择失效。搬走、改名或删除后，以这次列出的文件为准。
+      setPicked((p) => p?.side === side && !listing.entries.some((row) => !row.isDir && row.name === p.name) ? null : p);
+      setPane(side, { ...next, listing });
     } catch (e) {
       if (request !== listRequests.current[side]) return;
       const note = errNote(e);
       setListErrors((p) => ({ ...p, [side]: note }));
-      say(`${SIDE_TITLE[side]}那一栏列不出来`, note);
+      say(t('{0}那一栏列不出来', SIDE_TITLE[side]), note);
     }
   }, [say, setPane, setLocations]);
 
@@ -189,7 +192,7 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
       // 后台那两段照原样交出去（短的那句给人看，原文挂在「为什么？」后面），并且留在那一栏脚下。
       const note = errNote(e);
       refused(side, note);
-      say(`${label}失败`, note);
+      say(t('{0}失败', t(label)), note);
     } finally {
       setBusy(false);
     }
@@ -204,7 +207,8 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
     const base: Layer = { side, make, preview: null, deletion, wholeTree, renaming, spent: false };
     setLayer(base);
     try {
-      setLayer({ ...base, preview: await make() });
+      const preview = await make();
+      setLayer((current) => current === base ? { ...base, preview } : current);
     } catch (e) {
       setLayerError(errNote(e));
     } finally {
@@ -244,7 +248,7 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
 
   const submitNaming = useCallback(async () => {
     const n = naming;
-    if (n === null) return;
+    if (n === null || busy) return;
     const pane = panes[n.side];
     const here = pane.fs;
     const value = n.value.trim();
@@ -287,14 +291,14 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
     } finally {
       setBusy(false);
     }
-  }, [commit, naming, openLayer, panes, reloadBoth]);
+  }, [busy, commit, naming, openLayer, panes, reloadBoth]);
 
   /** 结果只回给发起它的那一栏。`hasList` 那一档不出现那两个数（把没核对过演成核对通过，
    *  是这一面最贵的一种说错话）；底色只读后台的 `agrees`，这里不比那两个数。 */
   const resultFor = (side: Side) => {
     if (result === null || result.side !== side) return null;
     if ('refusal' in result) {
-      return { tone: 'refused' as const, title: '操作未完成', detail: <NoteLine note={result.refusal} />, logPath: '' };
+      return { tone: 'refused' as const, title: t('操作未完成'), detail: <NoteLine note={result.refusal} />, logPath: '' };
     }
     const report = result.report;
     return {
@@ -303,22 +307,23 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
       // 钉的是设置面，这一面以前漏了那一顶 —— 三档词表在 ResultDock 头上）。两个数没对上那一档
       // 不抢"做完了"这句：它由下面那半句去说，标题不替后台做判定。
       title: report.agrees
-        ? `做完了 · ${report.action}：${report.target}`
-        : `${report.action}：${report.target}`,
+        ? t('做完了 · {0}：{1}', backendText(report.action), report.target)
+        : `${backendText(report.action)}: ${report.target}`,
       detail: (
         <>
           {report.hasList && (
-            <Typography.Text className="fs-note">
-              清单上 {report.confirmed} 个，后台报做完 {report.done} 个，
-              {report.agrees ? '两个数一致。' : '两个数不一致——这一次以日志为准。'}
+            <Typography.Text className="fs-note">{t('清单上') + ' '}{report.confirmed}{' ' + t('个，后台报做完') + ' '}{report.done}{' ' + t('个，')}{report.agrees ? t('两个数一致。') : t('两个数不一致——这一次以日志为准。')}
             </Typography.Text>
           )}
-          {report.note !== '' && <div><Typography.Text className="fs-note">{report.note}</Typography.Text></div>}
+          {report.note !== '' && <div><Typography.Text className="fs-note">{backendText(report.note)}</Typography.Text></div>}
         </>
       ),
       logPath: report.logPath,
     };
   };
+
+  // 刷新中或列举失败时保留选择，但等源文件所在的栏重新列出后才允许拿它执行操作。
+  const selected = picked !== null && panes[picked.side].listing !== null ? picked : null;
 
   /** 一栏摆什么、点不动的那句原因、结果那一格——都在这里算好交下去：`BrowserPane` 不参与判定。 */
   const viewFor = (side: Side) => {
@@ -333,13 +338,13 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
     // "不能只可能是因为规则"，而根那一档同样是不能。
     // 落点那一侧必须**列得出来**：一栏标着「这一栏列不出来」的位置，不是一个能说清落点的位置。
     const farReady = far.listing !== null && far.fs !== null;
-    const incoming = picked !== null && picked.side !== side ? picked : null;
+    const incoming = selected !== null && selected.side !== side ? selected : null;
     // 四句都是 `ShortNote`：明面那一格只放"去哪儿"，条件（列不列得出来）走 Tooltip 的第二个字。
     const hints = {
       download: ready && farReady ? EMPTY_NOTE
-        : plainNote(`先在「${SIDE_TITLE[other(side)]}」那一栏选个位置`, '那一栏要列得出东西，落点才说得清。'),
+        : plainNote(t('先在「{0}」那一栏选个位置', SIDE_TITLE[other(side)]), t('那一栏要列得出东西，落点才说得清。')),
       push: incoming === null || !ready ? plainNote('先在对面那一栏点中一个文件') : EMPTY_NOTE,
-      move: picked === null || !ready ? plainNote('先在任意一栏点中一个文件') : EMPTY_NOTE,
+      move: selected === null || !ready ? plainNote('先在任意一栏点中一个文件') : EMPTY_NOTE,
       visible: ready ? EMPTY_NOTE : plainNote('先选一个位置，等这一层列出东西'),
     };
     return {
@@ -353,7 +358,7 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
       listing,
       listError: listErrors[side],
       busy,
-      pickedName: picked !== null && picked.side === side ? picked.name : null,
+      pickedName: selected !== null && selected.side === side ? selected.name : null,
       hints,
       // 点不动那两句原样交下去（两段都在后台拼好）；没选位置时它自己会空，界面上就不挂 Tooltip。
       clearNote: listing !== null && here !== null ? listing.clearNote : EMPTY_NOTE,
@@ -369,8 +374,8 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
     const pane = panes[side];
     const far = panes[other(side)];
     const here = pane.fs;
-    const srcPane = picked === null ? null : panes[picked.side].fs;
-    const incoming = picked !== null && picked.side !== side ? picked : null;
+    const srcPane = selected === null ? null : panes[selected.side].fs;
+    const incoming = selected !== null && selected.side !== side ? selected : null;
     return {
       onSelectPosition: (fs: string) => {
         setPicked(null);
@@ -421,9 +426,9 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
         void plain(side, '上传到这里', () => api.browserCopy(srcPane, incoming.name, here, drop));
       },
       onMoveHere: () => {
-        if (here === null || picked === null || srcPane === null) return;
-        const drop = under(pane.prefix, baseName(picked.name));
-        void openLayer(side, () => api.browserPreviewMove(srcPane, picked.name, here, drop), false, null);
+        if (here === null || selected === null || srcPane === null) return;
+        const drop = under(pane.prefix, baseName(selected.name));
+        void openLayer(side, () => api.browserPreviewMove(srcPane, selected.name, here, drop), false, null);
       },
       onDownload: (row: BrowserEntry) => {
         const there = far.fs;
@@ -480,7 +485,7 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
   return (
     <Space orientation="vertical" size={12} style={{ width: '100%' }}>
       <div className="workspace-heading">
-        <h1 className="workspace-title">{comparing ? '本地与远端对照' : '浏览本地文件'}</h1>
+        <h1 className="workspace-title">{comparing ? t('本地与远端对照') : t('浏览本地文件')}</h1>
         {!comparing ? (
           // 点不动也要说得出为什么：没有远端位置时那颗是灰的，而屏上刚说过"看本地"，
           // 两句之间缺的就是"那为什么比不了"。句子是这一面自己判的（候选名单在手里），
@@ -503,26 +508,22 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
                   fs: mate ?? firstRemote?.id ?? '',
                   prefix: panes.local.prefix,
                 });
-              }}>
-              和云端比一比
-            </Button>
+              }}>{t('和云端比一比')}</Button>
           </LockHint>
         ) : (
-          <Button onClick={() => void go('remote', { ...EMPTY_PANE, fs: null })}>
-            不比了，回去看本地
-          </Button>
+          <Button onClick={() => void go('remote', { ...EMPTY_PANE, fs: null })}>{t('不比了，回去看本地')}</Button>
         )}
       </div>
       {refsError !== null && (
-        <Alert showIcon type="error" title="取不到可以打开的位置" description={
+        <Alert showIcon type="error" title={t('取不到可以打开的位置')} description={
           <Space orientation="vertical" size={4}>
             <NoteLine note={refsError} />
-            <Button size="small" disabled={refsLoading} onClick={loadRefs}>重新取一次</Button>
+            <Button size="small" disabled={refsLoading} onClick={loadRefs}>{t('重新取一次')}</Button>
           </Space>
         } />
       )}
       {noLocal && (
-        <Alert showIcon type="info" title="还没有本地位置" description="先到「文件任务」点「添加位置配对」指一个本地目录，或到「设置」里「任务 → 新加一条」；之后这里才能翻本地文件。" />
+        <Alert showIcon type="info" title={t('还没有本地位置')} description={t('先到「文件任务」点「添加位置配对」指一个本地目录，或到「设置」里「任务 → 新加一条」；之后这里才能翻本地文件。')} />
       )}
       {/* **单边占满整宽，进比对才并排**（2026-10-11）。
            这一面开着多数时候不是为了比，是为了翻本地那堆图。半宽的网格每行只放得下
@@ -566,28 +567,30 @@ export function BrowserPanel({ active, rootsRevision }: { active: boolean; roots
         }}
       />
 
-      <Modal open={naming !== null} width={480} title={naming?.kind === 'mkdir' ? '新建目录' : '改名'}
+      <Modal open={naming !== null} width={480} title={naming?.kind === 'mkdir' ? t('新建目录') : t('改名')}
+        afterOpenChange={(open) => { if (open) namingInput.current?.focus(); }}
         onCancel={() => setNaming(null)} onOk={() => void submitNaming()}
-        okText="就这么定" cancelText="取消"
+        okText={t('就这么定')} cancelText={t('取消')}
         okButtonProps={{ disabled: busy || (naming?.value.trim() ?? '') === '' }}>
         <Space orientation="vertical" size={8} style={{ width: '100%' }}>
-          <Input value={naming?.value ?? ''} placeholder={naming?.kind === 'mkdir' ? '新目录的名字' : '新名字'}
+          <Input ref={namingInput} dir="auto" value={naming?.value ?? ''} aria-label={naming?.kind === 'mkdir' ? t('新目录的名字') : t('新名字')}
+            placeholder={naming?.kind === 'mkdir' ? t('新目录的名字') : t('新名字')}
             onChange={(e) => setNaming((n) => (n ? { ...n, value: e.target.value } : n))}
-            onPressEnter={() => void submitNaming()} />
+            onPressEnter={(event) => {
+              if (!event.nativeEvent.isComposing) void submitNaming();
+            }} />
           {/* 回显分两条：建目录那句说的就是**落点**，名字空着它也成立；改名那句是
               `旧名字 → 新名字`，新名字还没填就摆出一个空尾巴（`a.webp → `）是在骗人，
               所以那一整句等到有值才出现。 */}
           {naming && naming.kind === 'mkdir' && (
-            <Typography.Text type="secondary" className="fs-note">
-              新目录落在：{panes[naming.side].listing?.path ?? '（还没选位置）'}
+            <Typography.Text type="secondary" className="fs-note">{t('新目录落在：')}{panes[naming.side].listing?.path ?? t('（还没选位置）')}
             </Typography.Text>
           )}
           {naming && naming.kind === 'rename' && naming.value.trim() !== '' && (
-            <Typography.Text type="secondary" className="fs-note">
-              名字就是它在这一侧里的位置：{naming.src} → {naming.value}
+            <Typography.Text type="secondary" className="fs-note">{t('名字就是它在这一侧里的位置：')}{naming.src} → {naming.value}
             </Typography.Text>
           )}
-          {namingError && <Alert type="error" showIcon title="没改成" description={<NoteLine note={namingError} />} />}
+          {namingError && <Alert type="error" showIcon title={t('没改成')} description={<NoteLine note={namingError} />} />}
         </Space>
       </Modal>
     </Space>

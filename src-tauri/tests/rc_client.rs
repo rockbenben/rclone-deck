@@ -574,6 +574,41 @@ async fn operations_list_a_200_wrapping_an_error_is_a_failure_not_an_empty_dir()
     }
 }
 
+const LIST_DNS_ERROR: &str = "error in ListJSON: operation error S3: ListObjectsV2, https response error StatusCode: 0, request send failed, Get \"https://s3.cn-south-1.qiniucs.com/bucket\": dial tcp: lookup s3.cn-south-1.qiniucs.com: no such host";
+
+#[tokio::test]
+async fn operations_list_retries_dns_failure_and_returns_the_recovered_listing() {
+    let s = MockServer::start().await;
+    Mock::given(path("/operations/list"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(serde_json::json!({"error": LIST_DNS_ERROR})))
+        .with_priority(1)
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&s).await;
+    mount_json(&s, "/operations/list", list_resp(&[("photos", true)])).await;
+
+    let client = client(&s);
+    let list = client.operations_list("qiniu:bucket", "", ListShape::Level).await.unwrap();
+    assert_eq!(list[0].path, "photos");
+    assert_eq!(client.list_request_count(), 2);
+}
+
+#[tokio::test]
+async fn operations_list_limits_dns_retries_and_does_not_retry_permission_errors() {
+    for (message, attempts) in [(LIST_DNS_ERROR, 3), ("StatusCode: 403, AccessDenied", 1)] {
+        let s = MockServer::start().await;
+        Mock::given(path("/operations/list"))
+            .respond_with(ResponseTemplate::new(500).set_body_json(serde_json::json!({"error": message})))
+            .expect(attempts)
+            .mount(&s).await;
+
+        let client = client(&s);
+        let err = client.operations_list("qiniu:bucket", "", ListShape::Level).await.unwrap_err();
+        assert!(matches!(err, ListError::Other(RcError::Rc { message: actual, .. }) if actual == message));
+        assert_eq!(client.list_request_count() as u64, attempts);
+    }
+}
+
 #[tokio::test]
 async fn operations_list_a_200_without_a_list_key_is_a_failure_not_an_empty_dir() {
     // 缺 list 键同样不能当成"这里没有东西"。同上一条一个理由，只是坏在形状上：

@@ -1,8 +1,10 @@
+import { t, backendText } from '../i18n';
 import { Alert, Button, Space, Table, Typography } from 'antd';
 
 import { HIT_OFF, LockHint } from './LockHint';
 import { NoteLine } from './NoteLine';
 
+import { formatCount } from '../format';
 import { KIND_LABEL } from '../types';
 import type { GateReport, JobKind } from '../types';
 
@@ -25,9 +27,9 @@ export function GatePanel({
   if (jobKind !== 'gate') {
     return (
       <NoteLine note={{
-        short: `这一条是${KIND_LABEL[jobKind]}任务，不是对账任务。`,
-        detail: '对账要用单独建的「对账」任务：在左列下面选那一条，或到「设置」里的「任务」新加一条。'
-          + '这一页现在没有可以按的对账动作。',
+        local: true, short: t('这一条是{0}任务，不是对账任务。', KIND_LABEL[jobKind]),
+        detail: t('对账要用单独建的「对账」任务：在左列下面选那一条，或到「设置」里的「任务」新加一条。')
+          + t('这一页现在没有可以按的对账动作。'),
       }} />
     );
   }
@@ -40,26 +42,20 @@ export function GatePanel({
 
   return (
     <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <Space>
+      <Space wrap>
         <LockHint title={lockHint}>
           <Button type="primary" loading={running} disabled={off}
-            style={off ? HIT_OFF : undefined} onClick={onRun}>检查目标缺少的文件名</Button>
+            style={off ? HIT_OFF : undefined} onClick={onRun}>{t('检查目标缺少的文件名')}</Button>
         </LockHint>
         {report && (
-          <Typography.Text type="secondary">
-            应有 {report.expectedCount} 个，实际 {report.actualCount} 个 · {report.measuredAt} 查的
-          </Typography.Text>
+          <Typography.Text type="secondary">{t('应有') + ' '}{formatCount(report.expectedCount)}{' ' + t('个，实际') + ' '}{formatCount(report.actualCount)}{' ' + t('个 ·') + ' '}{backendText(report.measuredAt)}{' ' + t('查的')}</Typography.Text>
         )}
       </Space>
 
-      {/* 「还没查过」是这一段自己的空态（与「差异」那一段同一形状：一句 + 展开）。
-          以前这里一个字都没有：四段里只有这一段空着的时候不说话，而"报告还没生成"与
-          "报告生成了、结论是都齐"在界面上长得一模一样。 */}
       {!report && !running && (
         <NoteLine note={{
-          short: '还没查过。',
-          detail: '这一面要跑一次才有结论：它把本地目录里那些文件名与网盘里现有的对一遍，'
-            + '缺了会点名列出来。跑过的那一份不会自己重算——本地又动了就得再跑一次。',
+          local: true, short: t('暂无对账结果。'),
+          detail: t('点「检查目标缺少的文件名」可重新核对。'),
         }} />
       )}
 
@@ -68,16 +64,13 @@ export function GatePanel({
           type={passed ? 'success' : noBasis ? 'warning' : 'error'}
           showIcon
           title={passed
-            ? '都在，可以发布'
+            ? t('应有对象齐全')
             : noBasis
-              ? '没得比'
-              : `少了 ${report.missing.length} 个，先别发布`}
-          description={passed
-            ? undefined
-            : noBasis
-              ? '这不是「都齐了」。这次面板在本地一个文件都没扫到，所以它并不知道文章引用了什么，\
-也就没法说「全都传上去了」。先检查这个任务的源目录，以及配置里的忽略规则是不是放宽过头了。'
-              : '下面这些对象已经被引用了，但还没传到网盘。现在发布，用户会看到 404，而且这个 404 会被边缘缓存一年。'}
+              ? t('没得比')
+              : t('目标缺少 {0} 个对象', formatCount(report.missing.length))}
+          description={noBasis
+            ? t('源目录没有可用于对账的条目。请检查源目录和忽略规则。')
+            : undefined}
         />
       )}
 
@@ -86,7 +79,7 @@ export function GatePanel({
           size="small"
           pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }}
           dataSource={report.missing.map((k) => ({ key: k }))}
-          columns={[{ title: '缺这个对象', dataIndex: 'key' }]}
+          columns={[{ title: t('缺这个对象'), dataIndex: 'key' }]}
         />
       )}
 
@@ -94,7 +87,7 @@ export function GatePanel({
         <Alert
           type="warning"
           showIcon
-          title="有几组文件名只差大小写"
+          title={t('有几组文件名只差大小写')}
           description={
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {report.caseConflicts.map((g) => (

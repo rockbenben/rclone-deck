@@ -78,6 +78,15 @@ const PATTERNS: &[(&str, &str)] = &[
 ///    ——认不出非空却编一句"不是空的"，比不给解释更坏。
 pub fn note_for_text(text: &str) -> ShortNote {
     if text.is_empty() { return ShortNote::none(); }
+    // This known startup guidance embeds a user-supplied executable path. Path
+    // segments such as rcd/token are not internal protocol diagnostics.
+    if text.starts_with("那个位置上没有 rclone 可执行文件：")
+        && text.ends_with("填完重开面板。") {
+        return ShortNote::plain(text);
+    }
+    if is_dns_lookup_error(text) {
+        return ShortNote::with_detail("暂时无法解析云端域名。请检查网络或代理后重试。", text);
+    }
     if !INTERNAL_MARKERS.iter().any(|m| text.contains(m)) {
         return ShortNote::plain(text.to_string());
     }
@@ -87,4 +96,17 @@ pub fn note_for_text(text: &str) -> ShortNote {
         }
     }
     ShortNote::with_detail("这一步没做成。", text.to_string())
+}
+
+pub(crate) fn is_dns_lookup_error(text: &str) -> bool {
+    let Some((_, detail)) = text.split_once("lookup ") else {
+        return false;
+    };
+    let detail = detail.to_ascii_lowercase();
+    [
+        ": no such host",
+        ": temporary failure in name resolution",
+        ": server misbehaving",
+        ": i/o timeout",
+    ].iter().any(|cause| detail.contains(cause))
 }

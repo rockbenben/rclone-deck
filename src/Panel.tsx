@@ -1,23 +1,25 @@
+import { t, backendText } from './i18n';
 import { App as AntdApp, Button, Layout, Segmented } from 'antd';
 import { FolderOpenOutlined, SettingOutlined, SwapOutlined } from '@ant-design/icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import * as api from './api';
-import { errNote, noteKey, plainNote } from './errors';
+import { errNote, noteKey, plainNote, noteDescription } from './errors';
 import { formatFileChanges } from './format';
-import { BrowserPanel } from './components/BrowserPanel';
 import { JobContextPanel, TABS } from './components/JobContextPanel';
 import { JobListView, PairCell, usePairChoice, type PairFocus } from './components/JobListView';
+import { LocalFoldersMenu } from './components/LocalFoldersMenu';
 import { MirrorConfirm } from './components/MirrorConfirm';
 import { PairDraftLayer } from './components/PairDraftLayer';
 import { KEY_FACE, KEY_TAB, useStored } from './prefs';
 import { RcdStatusBar } from './components/RcdStatusBar';
-import { SettingsPanel } from './components/SettingsPanel';
 import { autoCheck } from './updates';
 import type { GateReport, JobDraft, JobView, LogTail, PreviewView, PruneReport, RcdStatus, ShortNote, TaskState } from './types';
 
 const POLL_MS = 1000;
+const BrowserPanel = lazy(() => import('./components/BrowserPanel').then((module) => ({ default: module.BrowserPanel })));
+const SettingsPanel = lazy(() => import('./components/SettingsPanel').then((module) => ({ default: module.SettingsPanel })));
 
 /** `runJob` / `runMirror` 交回的是**终态数据**：rclone 失败时也是 `Ok(Failed)`。
  *  完成提示只认这一档，不能把「promise 没 reject」当成「做完了」。 */
@@ -32,9 +34,9 @@ type View = 'pairs' | 'browser' | 'settings';
 /** 那三档的**名单只有一份**：Segmented 摆的是它，持久层校验存的也是它。
  *  两处各抄一份，下一档加进来就会有一处忘改 —— 那一处的症状是"存了却开不出来"。 */
 const FACES: { label: string; value: View; icon: ReactNode }[] = [
-  { label: '文件任务', value: 'pairs', icon: <SwapOutlined /> },
-  { label: '浏览文件', value: 'browser', icon: <FolderOpenOutlined /> },
-  { label: '设置', value: 'settings', icon: <SettingOutlined /> },
+  { get label() { return t('文件任务'); }, value: 'pairs', icon: <SwapOutlined /> },
+  { get label() { return t('浏览文件'); }, value: 'browser', icon: <FolderOpenOutlined /> },
+  { get label() { return t('设置'); }, value: 'settings', icon: <SettingOutlined /> },
 ];
 
 /**
@@ -49,8 +51,8 @@ export function Panel() {
    *  它仍然来自 `useApp()`，所以 R57 那个形状没动（provider 在外、消费者在内）。 */
   const say = useCallback((label: string, note: ShortNote) => {
     notification.error({
-      message: `${label}失败`,
-      description: note.detail === '' ? note.short : `${note.short}\n${note.detail}`,
+      message: t('{0}失败', t(label)),
+      description: noteDescription(note),
       duration: 10,
     });
   }, [notification]);
@@ -60,12 +62,15 @@ export function Panel() {
   const [logs, setLogs] = useState<Record<string, LogTail>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [inspection, setInspection] = useState<{ id: string; tab: 'diff' | 'check' } | null>(null);
   // 顶栏下面那三档：**对子**（任务行 + 这一对目录的上下文）、**浏览器**（按名字动的双栏）、
   // **设置**（那两份文件）。只两档不是漏了一档：以前第三档「作业」的全部依据是 `job/list`
   // 的字段形状，而它没量过（spec §9），放一个空的第三档就是占位符——现在这第三档是有内容的。
   // 这一档**跨重开记住**（操作员那句「我常用设置怎么没保存」）—— 它是"你上次在看什么"，
   // 不碰任何东西。会删东西的那两格仍然不记，见 `prefs.ts` 上面那一段。
   const [view, setView] = useStored(KEY_FACE, FACES.map((f) => f.value), 'pairs');
+  const [visited, setVisited] = useState<ReadonlySet<View>>(() => new Set([view]));
+  if (!visited.has(view)) setVisited(new Set([...visited, view]));
   const [gate, setGate] = useState<Record<string, GateReport>>({});
   const [inventory, setInventory] = useState<Record<string, PruneReport>>({});
   // 右列现在翻到哪一段。它归这里管，不归 `JobContextPanel` 自己发明：卡上那颗「看差异」
@@ -81,6 +86,7 @@ export function Panel() {
   const [previewSpent, setPreviewSpent] = useState<Record<string, boolean>>({});
   const [previewFor, setPreviewFor] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<ShortNote | null>(null);
+  const [mirrorExecuting, setMirrorExecuting] = useState(false);
   // 「添加位置配对」那一层开不开，以及刚立起来的那张卡要指到哪（`pairKey`，后台算的那把尺子）。
   // 归这里管是因为右列读的是 `selectedId`：新卡立在看不见的那一列里、右列还讲上一张卡的事，
   // 操作员就会对着两张卡按下一颗按钮。挑哪一格仍然由卡面那层自己说（见 `JobListView` 的 `pick`）。
@@ -175,8 +181,8 @@ export function Panel() {
     void autoCheck().then((r) => {
       if (r.status !== 'available') return;
       notification.info({
-        message: '有新版了',
-        description: `版本 ${r.version}。到「设置」那面可以下载安装。`,
+        message: t('有新版了'),
+        description: t('版本 {0}。到「设置」那面可以下载安装。', r.version),
         duration: 10,
       });
     });
@@ -207,20 +213,20 @@ export function Panel() {
    *  左列里，实测被折成三行）。判定仍然只有一处 —— 抬的是"谁持有"，不是"判几次"。 */
   const choice = usePairChoice(jobs, focusPair, setSelectedId);
 
-  const notifyDone = useCallback((id: string, label: string, result: Extract<TaskState, { state: 'done' }>) => {
+  const notifyDone = useCallback((id: string, kind: 'copy' | 'sync', result: Extract<TaskState, { state: 'done' }>) => {
     const job = jobs.find((item) => item.id === id);
     notification.open({
       key: `result-${id}`,
       type: result.dry_run ? 'info' : 'success',
-      title: result.dry_run ? '模拟完成，文件未改动' : `${label}完成`,
-      description: formatFileChanges(result),
+      title: result.dry_run ? t('模拟完成，文件未改动') : kind === 'sync' ? t('同步完成') : t('复制完成'),
+      description: formatFileChanges(result, kind),
       duration: 8,
       actions: job && <Button size="small" onClick={() => {
         setView('pairs');
         choice.selectJob(job);
         setRailTab('progress');
         notification.destroy(`result-${id}`);
-      }}>查看文件明细</Button>,
+      }}>{t('查看文件明细')}</Button>,
     });
   }, [jobs, notification, setView, setRailTab, choice.selectJob]);
 
@@ -236,6 +242,7 @@ export function Panel() {
 
   const runTransfer = useCallback((id: string, dryRun: boolean) => {
     const label = dryRun ? '模拟复制' : '复制';
+    setRailTab('progress');
     notification.destroy(`result-${id}`);
     cardAct(id, label, async () => {
       const value = await api.runJob(id, dryRun);
@@ -243,41 +250,43 @@ export function Panel() {
       return value;
     }, (value) => {
       if (isDone(value) && value.dry_run === dryRun) {
-        notifyDone(id, label, value);
+        notifyDone(id, 'copy', value);
       } else if (value.state === 'failed') {
         say(label, value.error);
       } else if (value.state === 'unknown') {
-        notification.warning({ message: `${label}结果未知`, description: value.reason, duration: 10 });
+        notification.warning({ message: t('{0}结果未知', t(label)), description: backendText(value.reason), duration: 10 });
       }
     });
-  }, [cardAct, notification, notifyDone, say]);
+  }, [cardAct, notification, notifyDone, say, setRailTab]);
 
   /** 对账的两个入口（卡上那颗 + 右列那一段里那颗）走**同一条路**：选中、把右列翻到「对账」那一段、跑。
    *  跑完不翻面等于把报告掉在看不见的第二段里：四段以前只有盘点那一段会自己翻（`openInventory`），
-   *  点完「开始对账」屏幕上一个字都不变，而结果确实在那儿——只是在另一段。
-   *  试跑与传输**不翻**：它们的读数就住在进度那一段（`TaskState` 是它们的数据）。
+   *  点完「检查目标缺少的文件名」屏幕上一个字都不变，而结果确实在那儿——只是在另一段。
    *  以前这两处是两份一模一样的闭包，现在是一份：一个动作两处实现就是两处会各自漂的话术。 */
   const runGate = useCallback((id: string) => {
     setSelectedId(id);
     setRailTab('check');
+    setInspection({ id, tab: 'check' });
     void act('对账', async () => {
+      setGate((prev) => { const next = { ...prev }; delete next[id]; return next; });
       const report = await api.runGate(id);
       setGate((g) => ({ ...g, [id]: report }));
-    });
-  }, [act]);
+    }).finally(() => setInspection(null));
+  }, [act, setRailTab]);
   // 确认层开在哪个任务上：`previewFor` 只是那个 id，层要的是任务行本身（名字与两侧路径 ——
   // 前提话术按方向分叉靠它）。现从 `jobs` 里找而不是存一份 `JobView`：每轮刷新都换成新对象。
   const previewJob = previewFor ? jobs.find((j) => j.id === previewFor) ?? null : null;
+  const previewState = previewJob ? states[previewJob.id] : undefined;
 
-  const openInventory = useCallback((id: string, refreshReport = false) => {
+  const openInventory = useCallback((id: string) => {
     setSelectedId(id);
     setRailTab('diff');
-    if (!refreshReport && inventory[id]) return;
+    setInspection({ id, tab: 'diff' });
     void act('盘点', async () => {
       const report = await api.runInventory(id);
       setInventory((p) => ({ ...p, [id]: report }));
-    });
-  }, [act, inventory]);
+    }).finally(() => setInspection(null));
+  }, [act, setRailTab]);
 
   // 预览这一步只列不删。它自己捕获错误并落进确认层——拒绝（空 src、占比守卫、
   // 清单变了、这一对目录正被别的任务占着）要是只飘一条 toast 就被人在弹窗里看不见，
@@ -312,7 +321,7 @@ export function Panel() {
     // 开层**不再顺手列一遍**。以前这里 `void doPreview(id)`，于是按下「确认单向同步」
     // 先要等两侧各列举一次（真库上几十秒）才按得动红色那颗 —— 而那一趟不是担保，
     // 动手前那一次重列与那两道拒绝才是。想看逐条名单，层里那颗「生成删除清单」就是它，一秒不少。
-  }, [doPreview]);
+  }, []);
 
   /** 「存成常用」：把**当前这一格**的位置交进设置面那张已有的表单，并切到那一面（R97）。
    *  名字与编号留给操作员填：临时格的名字是我们起的（「临时（没存进配置）」），
@@ -345,8 +354,8 @@ export function Panel() {
   return (
     <Layout className="deck-shell">
       <RcdStatusBar status={status} pollError={pollError}>
-        <nav aria-label="工作区">
-          <Segmented className="deck-nav" value={view} onChange={(v) => setView(v as View)} options={FACES} />
+        <nav aria-label={t('工作区')}>
+          <Segmented className="deck-nav" value={view} onChange={(v) => setView(v as View)} options={FACES.map((face) => ({ ...face }))} />
         </nav>
       </RcdStatusBar>
       <main className="deck-workspace" aria-label={FACES.find((face) => face.value === view)?.label}>
@@ -371,6 +380,7 @@ export function Panel() {
             onGate={runGate}
             onInventory={openInventory}
             onOpenDir={(id) => cardAct(id, '打开目录', () => api.openDir(id))}
+            localFolders={view === 'pairs' && <LocalFoldersMenu onError={say} />}
           />
           <Layout hasSider className="pairs-split">
             <Layout.Sider width="100%" className="surface pairs-aside">
@@ -403,25 +413,34 @@ export function Panel() {
                 inventory={selected ? inventory[selected.id] ?? null : null}
                 gate={selected ? gate[selected.id] ?? null : null}
                 busy={busy}
+                inspecting={inspection?.id === selectedId ? inspection.tab : null}
                 tab={railTab}
                 onTab={setRailTab}
-                onRunInventory={() => { if (selected) openInventory(selected.id, true); }}
+                onRunInventory={() => { if (selected) openInventory(selected.id); }}
                 onRunGate={() => { if (selected) runGate(selected.id); }}
               />
             </Layout.Content>
           </Layout>
         </div>
         <div style={{ display: view === 'browser' ? 'block' : 'none' }}>
-          <BrowserPanel active={view === 'browser'} rootsRevision={rootsRevision} />
+          {visited.has('browser') && (
+            <Suspense fallback={<p role="status">{t('正在加载文件浏览…')}</p>}>
+              <BrowserPanel active={view === 'browser'} rootsRevision={rootsRevision} />
+            </Suspense>
+          )}
         </div>
         {/* 第三面：那两份文件。它不轮询，也不在挂载之外自己发请求（读一次 = 读两份文件 +
             一次问 rclone 的只读探针），所以挂着不比藏起来更贵；切走再回来还站在原来那一格。
             「打开这个目录」接的是卡上「打开所在目录」同一条通路：失败了由 `act` 念出
             「打开目录失败 + 后台那句为什么」，而不是让这一面顶着一句不相干的「没改成」。 */}
         <div style={{ display: view === 'settings' ? 'block' : 'none' }}>
-          <SettingsPanel active={view === 'settings'}
-            prefill={prefill}
-            onOpenFolder={() => void act('打开目录', () => api.openConfigFolder())} />
+          {visited.has('settings') && (
+            <Suspense fallback={<p role="status">{t('正在加载设置…')}</p>}>
+              <SettingsPanel active={view === 'settings'}
+                prefill={prefill}
+                onOpenFolder={() => void act('打开目录', () => api.openConfigFolder())} />
+            </Suspense>
+          )}
         </div>
       </main>
       {previewJob && (
@@ -429,11 +448,15 @@ export function Panel() {
           job={previewJob}
           preview={preview[previewJob.id] ?? null}
           loading={busy}
+          executing={mirrorExecuting}
+          phase={mirrorExecuting && previewState?.state === 'running' ? previewState.phase : undefined}
           error={previewError}
           spent={previewJob ? previewSpent[previewJob.id] === true : false}
           onCancel={closeMirror}
           onPreview={doPreview}
           onConfirm={(id, token) => void act('同步', async () => {
+            setMirrorExecuting(true);
+            setRailTab('progress');
             notification.destroy(`result-${id}`);
             let finished: TaskState;
             try {
@@ -461,7 +484,9 @@ export function Panel() {
             setPreview((p) => { const n = { ...p }; delete n[id]; return n; });
             // 终态必须交回去给下面的 `.then` 判完成；丢了它，成功提示就永远读不到 Done。
             return finished;
-          }).then((r) => { if (r.ok && isDone(r.value)) notifyDone(id, '同步', r.value); })}
+          }).then((r) => {
+            if (r.ok && isDone(r.value)) notifyDone(id, 'sync', r.value);
+          }).finally(() => setMirrorExecuting(false))}
         />
       )}
       {/* 「添加位置配对」那一层。立卡那一次调用与它带回来的那句拒绝都住在层里（同一屏上看得见，

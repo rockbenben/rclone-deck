@@ -1060,11 +1060,17 @@ async function addTagToken(marker, value) {
   return got.items;
 }
 
-/** 顶栏（看得见那一条）的文字。为什么只读 `.bar` 而不是整张屏：三面一直挂着，
- *  而设置面那一格的话里本来就有"只比大小"那四个字——整屏找会得到一句假在场。 */
+/** 顶栏（以及它下面那条常驻提示）的文字。为什么只读这几块而不是整张屏：三面一直挂着，
+ *  而设置面那一格的话里本来就有"只比大小"那四个字——整屏找会得到一句假在场。
+ *
+ *  2026-11-29：顶栏重构之后是 `.deck-header`，「只比大小」那句常驻提示是它的**兄弟**
+ *  `.deck-notice`（见 `RcdStatusBar.tsx`）。旧写法只认 `.bar` —— 那是选择条
+ *  `.pair-bar` 的类，于是这两格一个恒空（"没说出来"）、一个恒"没说"（假绿）。 */
 async function barText() {
-  return String(await ev('(() => { const b = [...document.querySelectorAll(".bar")].filter((x) => x.getBoundingClientRect().width);'
-    + ' return b.length ? b[0].innerText.replace(/\\s+/g, " ") : ""; })()'));
+  return String(await ev('(() => {'
+    + ' const vis = (sel) => [...document.querySelectorAll(sel)].filter((x) => x.getBoundingClientRect().width)'
+    + '.map((x) => x.innerText || "");'
+    + ' return [...vis(".deck-header"), ...vis(".deck-notice")].join(" ").replace(/\\s+/g, " "); })()'));
 }
 
 /** 等那一层真的开着（看得见、而且正文非空）。固定睡不够时，层会在下一步**之后**才开出来，
@@ -1174,8 +1180,31 @@ const STEPS = [
   { id: 'enter-a-right', what: '右栏进到 a（进入按钮）', run: async () => {
       await click('进入', 1, 0); await sleep(1200);
     } },
-  { id: 'download-one', what: '下载 orphan.webp 到左栏当前位置', run: async () => {
-      await click('下载', 'any', 0, 'orphan.webp'); await sleep(2200);
+  { id: 'download-one', what: '键盘选中 a.webp，下载 orphan.webp 后保留选中', run: async () => {
+      const selected = () => ev(`[...document.querySelectorAll('.browser-pane:nth-child(2) tr[data-row-key]')]
+        .filter(row => row.cells[0]?.textContent.includes('已选中'))
+        .map(row => row.cells[0].querySelector('.fs-code')?.textContent)`);
+      const pick = '.browser-pane:nth-child(2) tr[data-row-key="a/a.webp"] .browser-file-pick';
+      const focused = await ev(`(() => {
+        const button = document.querySelector(${JSON.stringify(pick)});
+        button?.focus();
+        return !!button && document.activeElement === button;
+      })()`);
+      if (!focused) throw new Error('右栏 a/a.webp 无法聚焦');
+      const space = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 };
+      await send('Input.dispatchKeyEvent', { ...space, type: 'keyDown' });
+      await send('Input.dispatchKeyEvent', { ...space, type: 'keyUp' });
+      if ((await selected()).join() !== 'a/a.webp') throw new Error('空格未选中右栏 a/a.webp');
+      await click('下载', 'any', 0, 'orphan.webp');
+      const deadline = Date.now() + 20000;
+      for (;;) {
+        if (await ev(`[...document.querySelectorAll('.browser-pane:first-child tr[data-row-key] .fs-code')]
+          .some(cell => cell.textContent === 'orphan.webp')`)) break;
+        if (Date.now() > deadline) throw new Error('左栏未列出下载的 orphan.webp');
+        await sleep(100);
+      }
+      await waitListed();
+      if ((await selected()).join() !== 'a/a.webp') throw new Error('下载后丢失了右栏的选择');
     } },
   { id: 'upload-collision', what: '上传撞名被拒（I2c，看不见 object not found）', run: async () => {
       await click('a.webp', 0); await sleep(300);
@@ -1252,7 +1281,7 @@ const STEPS = [
         const vis = [...document.querySelectorAll('.ant-modal')].filter((m) => m.getBoundingClientRect().width);
         const m = vis.length ? vis[vis.length - 1] : null;
         if (!m) return { err: '没有看得见的模态框' };
-        const a = [...m.querySelectorAll('a')].find((e) => (e.textContent || '').includes('为什么'));
+        const a = [...m.querySelectorAll('.note-toggle')].find((e) => (e.textContent || '').includes('为什么'));
         if (!a) return { err: '模态框里没有那句「为什么？」可点' };
         const b = a.getBoundingClientRect();
         return { x: b.x + b.width / 2, y: b.y + b.height / 2, tag: a.tagName, text: a.textContent.trim() };
@@ -1343,20 +1372,19 @@ const STEPS = [
       await shot('pair-gate-flips-rail.png');
     } },
   { id: 'diff-face-one-line', what: '差异面：一句人话 + 「为什么？」展开（旧形状是一个标题 + 四行块 + 三行长文 + 列标题复述方向）', run: async () => {
-      await clickRailTab('差异');
-      // 2026-10-09：明面那一句原来说的是「要删请走**镜像**任务。」，词表迁移后改成了
-      // 「要删请走**对齐**任务。」，而这一格还在认旧的那句 —— 于是 `one` 恒为 0，
-      // 红的那一句是"解释没收成一句 + 展开"，读着像**说明又长回去了**，
-      // 而实际只是它在找一句早就不在屏上的话。
-      // 教训与本文件里那一族判据同源：**尺子里抄的每一句界面话都会过期**，
-      // 而过期的那一种偏偏长得像"界面退步了"。所以这句跟着源码走时，
-      // 上面那句 `InventoryPanel.tsx:66` 就是它的出处。
-      const one = await ev('document.body.innerText.includes("这里只给你看，要删请走单向同步任务。") ? 1 : 0');
-      const why = await ev('[...document.querySelectorAll(".ant-typography a")].filter((e) => e.textContent.trim() === "为什么？").length');
+      await click('文件任务', 'any');
+      // 位置那一枚下拉的项是**配对短名**（DESIGN.md「框里=短名」），不是任务名 ——
+      // 任务名只在右列与「为什么？」里说一次，所以这里按配对认（PAIR_C = 本地2 ↔ 远端:c）。
+      await openCardSelect(PAIR_C, '从本地复制到云端');
+      await click('看差异', 0);
+      const one = await ev('document.querySelector(".task-context").innerText.includes("复制会保留目标端多余的条目。") ? 1 : 0');
+      const syncHint = await ev('document.querySelector(".task-context").innerText.includes("单向同步会删除目标端多余的条目。") ? 1 : 0');
+      const why = await ev('[...document.querySelectorAll(".task-context .note-toggle")].filter((e) => e.getBoundingClientRect().width && e.textContent.trim() === "为什么？").length');
       const oldTitle = await ev('document.body.innerText.includes("本地和云端差在哪") ? 1 : 0');
       const restated = await ev('document.body.innerText.includes("还没上传的（") ? 1 : 0');
       log(`DIFF_FACE 明面那句=${one} 展开入口=${why} 旧标题=${oldTitle} 复述式列标题=${restated}`);
       if (one !== 1 || why < 1) throw new Error('差异面的解释没收成一句 + 展开');
+      if (syncHint !== 0) throw new Error('复制任务显示了单向同步的说明');
       if (oldTitle !== 0 || restated !== 0) throw new Error('说明又长回半屏（标题或复述式列标题回来了）');
       await shot('diff-face-one-line.png');
     } },
@@ -1367,10 +1395,9 @@ const STEPS = [
       // 自己走一遍盘点，不靠上一步恰好选中哪张卡（上一版就是这么红的：那一步把选中换成了
       // 「封面对账」，右列站在一档从没算过的差异面上，读出来是"没露出"，红的是尺子）。
       await click('文件任务', 'any'); await sleep(1000);
-      // 同上：这份名单落在**小那一对**上。判据（屏上说的路径=盘上真有=内容只有两节名字）
-      // 与哪一对无关，但两万文件那一对会把十几万字节写进夹具，还会把下面那格翻页器的靶子搅浑。
-      await click('看差异', 0, 0, PAIR_B); await sleep(2600);
-      await clickRailTab('差异');
+      // 在小的同步夹具上查询差异，无需启动传输（PAIR_B = mirror-src ↔ 远端:b）。
+      await openCardSelect(PAIR_B, '单向同步');
+      await click('看差异', 0); await sleep(2600);
       const p = await ev('(() => { const c = document.querySelector(".ant-layout-content");'
         + ' const t = (c ? c.innerText : "").replace(/\\s+/g," ");'
         + ' const m = t.match(/名单存成了 (\\S+\\.txt)/); return m ? m[1] : ""; })()');
@@ -1408,17 +1435,49 @@ const STEPS = [
         throw new Error(`只有一页的表还挂着翻页器：差异 ${diff}、浏览器 ${browser}`);
     } },
   { id: 'busy-while-transfer', what: '并发：一次传输正写着这棵树', run: async () => {
-      // 站到那对上、拨回「复制（保留目标多余文件）」再点：卡列表撤了之后屏上只有当前那一格，
-      // 上一发把模式停在对齐那一档时这里本就没有「开始复制」可点。
+      // 锁定目录前先列出右栏；锁定期间重新列目录也会被挡下。
+      if (HOME === 'A') {
+        await twoPanes();
+        await click(PROC.remote, 'any');
+        await waitListed();
+        await click('进入', 1, 0, 'c');
+        await waitListed();
+      }
+      await click('文件任务', 'any');
       await openCardSelect(PAIR_C, '复制（保留目标多余文件）');
-      await click('开始复制', 0, 0); await sleep(600);
+      await click('开始复制', 0, 0);
+      if (HOME === 'A') {
+        const deadline = Date.now() + 20000;
+        while (!await ev('document.body.innerText.includes("正在写这棵目录树")')) {
+          if (Date.now() >= deadline) throw new Error('未看到传输持有目录锁');
+          await sleep(150);
+        }
+      } else {
+        await sleep(600);
+      }
     } },
-  { id: 'busy-refusal-in-layer', what: '浏览器发起删除被同一棵树挡住那句话', run: async () => {
-      await click('浏览文件', 'any'); await sleep(700);
-      await click('上一级', 1); await sleep(700);
-      await click('进入', 1, 0, 'c'); await sleep(700);
-      await click('删这一个', 'any', 0, 'u0.webp'); await sleep(900);
-      await click('我知道，删这', 'any'); await sleep(1500);
+  // 这一格要的是"一次真传输正握着这棵树"：只有 A 家那个两万文件的夹具能让传输撑到下一格。
+  // B 家 bulk=4，传输在这两格之间早就结束了——那一档层里当然没有那句拒绝，红的是前提不是界面。
+  { id: 'busy-refusal-in-layer', only: 'A', what: '浏览器发起删除被同一棵树挡住那句话', run: async () => {
+      await click('浏览文件', 'any');
+      await click('删这一个', 1, 0, 'c/u0.webp');
+      // 被同一棵树挡住的**拒绝**发生在"还没列清单"之前：层里是那句「另一条任务正在写
+      // 同一棵目录树：<任务名>」，底栏是「重新预览 / 取消」——「我知道，删这 N 个」要有清单才出现。
+      // 这一格量的本来就是"那句话在层里"，所以判据就是它；按旧形状去点那颗确认按钮，
+      // 红的会是"找不到一颗本来就不该有的按钮"。
+      const deadline = Date.now() + 12000;
+      let body = await visibleModalText();
+      while (!body.includes('正在写同一棵目录树') && !body.includes('我知道，删这') && Date.now() < deadline) {
+        await sleep(150);
+        body = await visibleModalText();
+      }
+      log('BUSY-REFUSAL 层正文=' + body.slice(0, 240));
+      if (!body.includes('正在写同一棵目录树')) {
+        throw new Error('并发拒绝没有落在层里：' + body.slice(0, 240));
+      }
+      await shot('busy-refusal-confirmation.png');
+      await click('取消', 'any');
+      await waitIdle();
     } },
   { id: 'refusal-toast-visible', what: '一次撞名拒绝真的到了眼前：toast 节点数与那句原文（Step 5 的口径）', run: async () => {
       await twoPanes();
@@ -1838,6 +1897,8 @@ const STEPS = [
       // 单独跑这一格时那 1.3 秒不够 —— 等同一张卡片里那格有 `ant-input` 的字段出现再动手。
       // （`waitField` 认的是 `input.ant-input`，而参数那一格是 tags 控件，等它自己会永远等不到。）
       await waitField('rclone 程序在哪');
+      await click('新加一条', 'any');
+      await setFieldInput('这条叫什么名字', '验收未保存的任务');
       await addTagToken('每次都要带的参数', '--size-only');
       await click('保存这几项', 'any'); await waitLayer();
       // 白名单还拦着的话，plan 那一步就报错、**根本没有层可开**（与「空路径那一档」同一形状）。
@@ -1847,7 +1908,13 @@ const STEPS = [
       const rows = await visibleModalRows();
       log('FLAGS-PLAN 层内行数=' + rows);
       if (rows !== 1) throw new Error('填一枚参数却列出不止一行：' + rows);
-      await click('我知道，保存', 'any'); await sleep(2400);
+      await click('我知道，保存', 'any');
+      const saved = await waitAlert('做完了 · 改设置', 15000);
+      if (!saved.ok) throw new Error('保存默认设置后没有出现成功提示');
+      if (!await ev('[...document.querySelectorAll("input.ant-input")].some((e) => e.offsetWidth && e.value === "验收未保存的任务")')) {
+        throw new Error('保存默认设置后丢失了任务草稿');
+      }
+      await click('不要了', 'any');
       const now = readJobs();
       if (!now.includes('--size-only')) throw new Error('那一枚没落到文件上：' + now.slice(0, 200));
       // 判"只多了那一行"用的是**按多重集求差**的那把（`lineDiff`）：`countDiffLines` 是逐行对齐，
@@ -2122,8 +2189,9 @@ const STEPS = [
       const before = await cardShape(PAIR_C);
       log('MODE 「要做什么」那一枚=' + opts + ' 不删那格=' + JSON.stringify(before));
       if (before.err) throw new Error(String(before.err));
-      // 这一对三种格子都有任务（上传、下载、以本地为主对齐），所以两档都必须在框里。
-      if (!addOpt || !mirrorOpt) throw new Error('两档都有任务，「要做什么」那一枚却缺了一档：' + opts);
+      // 已保存的一对位置在运行时补齐四格（`runner::drafts::complete_saved_pairs`：
+      // 「已保存的任务为配对提供两处位置，缺少的操作在运行时补齐」），所以两档四格都在框里。
+      if (!addOpt || !mirrorOpt) throw new Error('四格都该在，「要做什么」那一枚却缺了一档：' + opts);
       // 「复制（保留目标多余文件）」那一格是**唯一**并排着两颗会动数据的按钮的地方（模拟复制 / 开始），
       // 所以那句"试跑不动数据"只属于它。2026-10-08 起它挂在「模拟复制」的悬停上，
       // 屏上不常驻 —— 底下那对「不常驻 / 悬停出现」由 `pair-card-one-per-position` 用真悬停量。
@@ -2164,12 +2232,13 @@ const STEPS = [
         throw new Error('换到会删的那一格，按钮没跟着换：' + mid.btns);
       }
       if (mid.note !== 0) throw new Error('那句"试跑不动数据"跟着换到了会删的那一格（这一格没有并排，就没有可错的地方）');
-      // 换档之后框里**只应剩下那一档的选项**：这一对的对齐只配了一个方向。
-      // 合并之后这件事比原来更好量 —— 方向是每个选项自带的后半句，不用再开第二枚框去数。
+      // 四格都在：两格复制 + 两格对齐，会删的那两格各自自带「删谁」那半句。
+      // 方向是每个选项自带的后半句，不用再开第二枚框去数。
       const after = (await openCardSelect(PAIR_C, null)).split('|').map((s) => s.trim()).filter((s) => s !== '');
       const nowMirrors = after.filter((s) => s.includes('单向同步'));
-      if (nowMirrors.length !== 1 || !nowMirrors[0].includes('为主（删')) {
-        throw new Error('换到会删那一档之后，框里没有且只有那一格（也没说出它删谁）：' + JSON.stringify(nowMirrors));
+      const nowAdds = after.filter((s) => s.includes('复制（保留目标多余文件）'));
+      if (nowMirrors.length !== 2 || !nowMirrors.every((s) => s.includes('为主（删')) || nowAdds.length !== 2) {
+        throw new Error('已保存的一对位置四格没在框里（会删那两格要说出它删谁）：' + JSON.stringify(after));
       }
       // 颜色信号：站在会删那一格是暖色，不删那一档不是 —— 同一枚标签跟着这一格换。
       if (mid.warm === before.warm) {
@@ -2195,10 +2264,10 @@ const STEPS = [
     } },
   { id: 'mirror-cell-single-button', what: '会删的那一格：只一颗「单向同步」、没有「模拟复制」、没有那句注', run: async () => {
       await click('文件任务', 'any'); await sleep(1000);
-      // 2026-10-09：这一对只配了对齐那一条，所以「要做什么」那一枚**只有一项**。
-      // 原来"模式框只有一格 + 方向框那一格说了删谁"是分两枚框量的；合并之后
-      // 一项就是全部 —— 而且那一项自己**说得完**（档名 + 方向 + 删谁），不用拼。
-      const opts = await openCardSelect(PAIR_B, null);
+      // 已保存的一对位置运行时补齐四格（`complete_saved_pairs`），所以这一对也是四格：
+      // 两格复制 + 两格对齐。这一格要量的不是"只有一项"，而是**站到会删那一格之后
+      // 卡上只剩那一颗会动数据的按钮** —— 先把会删的那一格选出来。
+      const opts = await openCardSelect(PAIR_B, '以本地为主（删云端多余的）');
       const list = opts.split('|').map((s) => s.trim()).filter((s) => s !== '');
       const m = JSON.parse(String(await ev('(() => { const r=[...document.querySelectorAll(".pairs-cell, .ant-listy-item")]'
         // 这一格按**那一对位置**认，不按任务名认：卡上那行名字撤了，
@@ -2209,10 +2278,14 @@ const STEPS = [
         + ' note: txt.includes("只告诉你会动哪些") ? 1 : 0 }); })()')));
       if (m.err) throw new Error(String(m.err));
       log('MIRROR-CELL 「要做什么」那一枚=' + opts + ' 按钮=' + m.btns + ' 注=' + m.note);
-      if (list.length !== 1 || !list[0].includes('单向同步')) {
-        throw new Error('这一对的「要做什么」不是"只有一项且是会删的那一档"（它没铺不删的那些）：' + opts);
+      const mirrors = list.filter((s) => s.includes('单向同步'));
+      if (mirrors.length !== 2 || !mirrors.every((s) => s.includes('为主（删'))) {
+        throw new Error('这一对四格里的那两格会删的没在框里（或没说出它删谁）：' + opts);
       }
-      if (!list[0].includes('为主（删')) throw new Error('会删的那一项没说出它删谁：' + opts);
+      const shownIntent = await selectValue('要做什么');
+      if (shownIntent !== mirrors.find((s) => s.includes('以本地为主'))) {
+        throw new Error('没有站到会删的那一格上（框里显示="' + shownIntent + '"）：' + opts);
+      }
       if (m.btns.includes('模拟复制')) throw new Error('会删的那一格上还有「模拟复制」：那趟只给计数的重复列举没撤干净：' + m.btns);
       if (!m.btns.includes('确认单向同步')) throw new Error('会删的那一格没有那颗入口：' + m.btns);
       // 2026-10-08：**「看差异」从收纳口提到了卡面** —— 它是这一格唯一**只读**的动作，

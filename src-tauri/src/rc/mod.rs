@@ -20,8 +20,9 @@ use serde_json::Value;
 use thiserror::Error;
 use types::*;
 
-/// 一次 rc 调用的上限。rcd 就在回环上，30 秒还没回就是出了问题；
-/// 重试策略不在这个客户端里（Task 9 定）。
+use crate::note::is_dns_lookup_error;
+
+/// 一次普通 rc 调用的上限。rcd 就在回环上，30 秒还没回就是出了问题。
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 列举那一档自己的上限。它是唯一会把一个前缀整个翻一遍的调用（远端一页 1000 条），
@@ -30,6 +31,11 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// 读数在 `operations_list` 头上那组里），
 /// 真桶那一档要等第一次实测再收。
 const LIST_TIMEOUT: Duration = Duration::from_secs(90);
+
+const LIST_DNS_RETRY_DELAYS: [Duration; 2] = [
+    Duration::from_millis(250),
+    Duration::from_millis(750),
+];
 
 #[derive(Debug, Error)]
 pub enum RcError {
@@ -366,27 +372,28 @@ impl RcClient {
             }));
         }
         let remote = remote.trim_matches('/');
-        // 记账点在客户端侧那唯一一次早退（`remote="."`）与尾部斜杠折叠**之后**、真正 `send` 之前：没发出去的请求不能计数，
-        // 否则日志里的 LIST 数比账单上的多。
-        self.list_requests.fetch_add(1, Ordering::Relaxed);
         let mut params = vec![("fs", fs.to_string()), ("remote", remote.to_string())];
         if let Some(opt) = shape.opt() {
             params.push(("opt", opt.to_string()));
         }
-        // 列举给一档自己的超时：它是唯一会把远端**整个前缀**翻一遍的调用，
-        // 而其余调用是几百毫秒的事。全局那档仍然管着别的（`REQUEST_TIMEOUT`）。
-        let res = self.send_with_timeout("operations/list", &params, LIST_TIMEOUT)
-            .await.map_err(ListError::Other)?;
-
-        // 目录不存在就是 404（实测）。按状态码认，不按 rclone 的英文措辞认——
-        // 措辞随后端和版本变，"directory not found" 只是本地后端今天的样子。
-        if res.status == 404 {
-            return Err(ListError::NotFound);
-        }
-        // 404 之后一律走 into_value：那是这个文件唯一的失败口径，也是 call() 用的那一个。
-        // 自己重写一遍 `>= 400` 会漏掉它那条"rc 偶尔用 200 包一个 error（版本差异）"的
-        // 分支——而 operations_list 恰恰是最不能漏的地方，见下面 list 的取法。
-        let mut json = res.into_value("operations/list").map_err(ListError::Other)?;
+        let mut retry_delays = LIST_DNS_RETRY_DELAYS.into_iter();
+        let mut json = loop {
+            let res = self.send_with_timeout("operations/list", &params, LIST_TIMEOUT).await?;
+            if res.status == 404 {
+                return Err(ListError::NotFound);
+            }
+            let err = match res.into_value("operations/list") {
+                Ok(json) => break json,
+                Err(err) => err,
+            };
+            // 以 rclone 实际列举时遇到的解析错误为准。Fake-IP 路由可以返回合成地址，
+            // 单独查询 DNS 无法确认列举能否成功。
+            let is_dns_error = matches!(&err, RcError::Rc { message, .. } if is_dns_lookup_error(message));
+            let Some(delay) = retry_delays.next().filter(|_| is_dns_error) else {
+                return Err(err.into());
+            };
+            tokio::time::sleep(delay).await;
+        };
         // list 必须真的存在、而且真的是个数组。缺键或非数组都不是"空目录"：
         // 空目录的表示是 `{"list": []}`（实测）。把上面两种读成 Ok(vec![])，
         // 就等于让 `listing` 那一趟"整棵树一次读完"把"这个目录没看见"当成"这个目录是空的"——
@@ -564,6 +571,9 @@ impl RcClient {
             form.push_str(&urlencoded(k));
             form.push('=');
             form.push_str(&urlencoded(v));
+        }
+        if method == "operations/list" {
+            self.list_requests.fetch_add(1, Ordering::Relaxed);
         }
         #[cfg(feature = "test-helpers")]
         {

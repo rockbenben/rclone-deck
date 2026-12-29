@@ -361,3 +361,18 @@ fn the_settings_face_says_it_is_loading_instead_of_offering_retry() {
     assert!(t.contains("正在读那两份文件"), "第一次读的时候没有一个「正在读」：{t}");
     assert!(t.contains("error !== null && <Button"), "读失败时没有重试按钮（或反过来又常驻了）：{t}");
 }
+
+/// 装新版本失败时，那句「正在安装新版本」必须跟着撤掉。
+///
+/// `downloadAndInstall` 在 `install()` 之前先把那句摆上屏（装的过程可能不短），而 `install()`
+/// 会抛：macOS、Linux 写不进应用包、安装器起不来都落在这一臂里。失败那一臂只设 error 不撤 note
+/// 的话，「版本与更新」那张卡上会同时亮着「正在安装新版本」与「装新版本失败」——
+/// 一面说还在装、一面说装挂了，而那一句要等到下一次检查或下载才会消失。
+#[test]
+fn a_failed_install_does_not_leave_the_installing_note_on_screen() {
+    let t = strip_comments(&read("src/updates.ts"));
+    let at = t.find("装新版本失败").expect("安装失败那一句不见了");
+    let before = &t[..at];
+    let arm = &before[before.rfind("set({").expect("失败那一臂没有设置新状态")..];
+    assert!(arm.contains("note: null"), "失败那一臂没撤掉「正在安装新版本」：{arm}");
+}

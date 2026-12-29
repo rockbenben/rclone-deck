@@ -405,7 +405,7 @@ fn is_secret_key(k: &str) -> bool {
 }
 
 /// 任务那一档在界面上的三种选择。**词表以 `JobKind::word()` 为准**（R56）：
-/// 这里的 `copy`/`sync`/`gate` 是分支用的 token，跟"复制/让两边对齐（会删）/对账"那三个人话词不是一件事，
+/// 这里的 `copy`/`sync`/`gate` 是分支用的 token，跟"复制/单向同步（删除目标多余文件）/对账"那三个人话词不是一件事，
 /// 也不跟着文案漂。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -904,9 +904,27 @@ pub fn suggested_job_name(src: &str, dst: &str) -> String {
 /// 「名字里要带那个字」这句话的**唯一出处**：面板拒操作员时用它，拒名字那条证人（
 /// `tests/config_edit.rs`）也复用它。两处各写一遍就是两处会各自漂。
 /// （出厂那份不归它管：`tests/app_state.rs` 现在钉的是「出厂一条会删的都不发」，方向相反。）
+fn has_delete_word(name: &str) -> bool {
+    // Scripts without dependable whitespace/word boundaries (including combining
+    // marks in Devanagari and Bengali) use their explicit deletion terms.
+    const SCRIPT_MARKERS: &[&str] = &[
+        "删", "刪", "削除", "삭제", "حذف", "हटाएँ", "हटाएं", "हटाना", "मिटाएँ",
+        "ลบ", "মুছুন", "মুছে", "মোছা",
+    ];
+    const WORD_MARKERS: &[&str] = &[
+        "delete", "deletes", "deletion", "eliminar", "borrar", "eliminación",
+        "supprimer", "suppression", "supprime", "löschen", "löschung", "gelöscht",
+        "excluir", "exclusão", "apagar", "elimina", "eliminare", "eliminazione",
+        "cancellare", "cancella", "удалить", "удаление", "удаляет",
+        "hapus", "menghapus", "penghapusan", "sil", "silme", "xóa", "xoá",
+    ];
+    SCRIPT_MARKERS.iter().any(|marker| name.contains(marker))
+        || name.split(|c: char| !c.is_alphabetic())
+            .any(|word| WORD_MARKERS.contains(&word.to_lowercase().as_str()))
+}
+
 pub fn delete_word_in_name_reason() -> String {
-    "会删掉东西的那一条，名字里要有「删」这个字——那是这一面上唯一的危险标记。\
-     不这么钉，四个长得很像的按钮里就会有一个偷偷删东西，而逐条确认恰恰抓不住它。".to_string()
+    "会删掉东西的那一条，名字里要明确包含「删」、「刪」或英文 delete，作为危险标记。".to_string()
 }
 
 /// 一个键在一段里的三种落点：改了、原来没有、这次要拿走。**值一模一样就不点名**
@@ -1130,7 +1148,7 @@ fn plan_jobs(intent: &Intent, path: &Path) -> Result<Prepared, EditError> {
             } else {
                 name.to_string()
             };
-            if *job_kind == JobKindWire::Sync && !name.contains("删") {
+            if *job_kind == JobKindWire::Sync && !has_delete_word(&name) {
                 return Err(EditError::Refused(delete_word_in_name_reason()));
             }
             let job = current.jobs.iter().find(|job| job.id == id);

@@ -128,7 +128,6 @@ fn the_log_face_says_which_file_it_is_the_tail_of() {
 /// 四段以前只有盘点那一段会自己翻（`openInventory` 里那一句 `setRailTab('diff')`），
 /// 对账的两个入口都不翻：报告写进 `gate[id]` 之后屏幕上一个字都不变，而人刚点的那一句结论
 /// 在另一段里。这一条钉的就是"那两个入口都记得翻面"。
-/// 试跑与传输**不该**翻（它们的读数就住在进度那一段），所以这里同时钉翻面只出现一次。
 #[test]
 fn running_the_check_lands_on_the_face_that_holds_its_report() {
     let t = strip_comments(&read("src/Panel.tsx"));
@@ -139,6 +138,9 @@ fn running_the_check_lands_on_the_face_that_holds_its_report() {
     assert_eq!(count_in(&t, "api.runGate("), 1, "检查有两个调用点，那两个入口会各自漂：{t}");
     assert_eq!(count_in(&t, "setRailTab('check')"), 1,
         "翻面那句出现了不止一处：一条动作两处实现：{t}");
+    let check = t.split("const runGate =").nth(1).unwrap().split("const previewJob =").next().unwrap();
+    assert!(check.find("delete next[id]").zip(check.find("api.runGate("))
+        .is_some_and(|(clear, run)| clear < run), "对账重试时仍把上一次结论留在屏上");
 }
 
 #[test]
@@ -155,13 +157,9 @@ fn the_face_and_the_rail_tab_survive_a_restart() {
     assert!(!tight.contains("useState<Tab>('progress')"), "右列那段还写死从进度开始：持久层是摆设");
 }
 
-/// 传输 / 试跑 / 对齐跑完之后要说一声，但**不翻右列**。
-///
-/// 这三格的结果住在「进度」；人从「看差异」按「开始」时，如果既没翻面也没有提示，
-/// 屏幕上会一个字都不变。既有判据（`running_the_check_lands_on_the_face_that_holds_its_report`）
-/// 钉着试跑/传输不翻，所以这里用一条会自己消失的成功提示补上反馈，而不是改那条口径。
+/// 模拟和实际复制开始时就切到「运行结果」，完成后还可从通知回到明细。
 #[test]
-fn a_finished_transfer_says_so_without_moving_the_rail() {
+fn copy_opens_its_results_and_reports_completion() {
     let t = strip_comments(&read("src/Panel.tsx"));
     assert!(t.contains("notifyDone("), "跑完没有一声确认：{t}");
     // `runJob` / `runMirror` 的 rclone 失败是 **resolved 的 `Failed`**，不是 reject；
@@ -169,17 +167,20 @@ fn a_finished_transfer_says_so_without_moving_the_rail() {
     assert!(t.contains("if (r.ok) done?.(r.value)"), "完成提示没有区分成功/失败：{t}");
     assert_eq!(count_in(&t, "api.runJob("), 1, "实际按钮与选择条应复用同一个任务回调");
     assert!(t.contains("if (isDone(value) && value.dry_run === dryRun)")
-        && t.contains("notifyDone(id, label, value)"), "完成提示必须匹配 Done 与实际运行模式");
+        && t.contains("notifyDone(id, 'copy', value)"), "完成提示必须匹配 Done 与实际运行模式");
     for binding in ["onTrialRun={(id) => runTransfer(id, true)}", "onStart={(id) => runTransfer(id, false)}"] {
         assert_eq!(count_in(&t, binding), 2, "选择条和实际操作格没有共用回调");
     }
-    assert!(t.contains("if (r.ok && isDone(r.value)) notifyDone(id, '同步', r.value)"),
+    assert!(t.contains("if (r.ok && isDone(r.value)) notifyDone(id, 'sync', r.value)"),
         "对齐完成提示没读 Done：{t}");
     assert!(t.contains("finished = await api.runMirror") && t.contains("return finished;"),
         "对齐把 runMirror 的终态丢了，`.then` 永远读不到 Done：{t}");
-    // 口径不变：不许为了这条提示顺手把右列翻走。
-    assert_eq!(count_in(&t, "setRailTab('progress')"), 1,
-        "只有主动查看文件明细才翻到运行结果：{t}");
-    assert!(t.contains("description: formatFileChanges(result)")
+    let sync = t.split("onConfirm={(id, token)").nth(1).unwrap();
+    assert!(sync.find("setRailTab('progress')").zip(sync.find("api.runMirror("))
+        .is_some_and(|(tab, run)| tab < run), "确认同步后没有切到运行结果");
+    let copy = t.split("const runTransfer =").nth(1).unwrap().split("const runGate =").next().unwrap();
+    assert!(copy.find("setRailTab('progress')").zip(copy.find("api.runJob("))
+        .is_some_and(|(tab, run)| tab < run), "从差异页点复制时没有切回运行结果：{copy}");
+    assert!(t.contains("description: formatFileChanges(result,")
         && t.contains("查看文件明细"), "完成提示须包含变更摘要和明细入口");
 }

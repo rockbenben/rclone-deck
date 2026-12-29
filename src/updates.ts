@@ -25,6 +25,7 @@ const AUTO_ON = 'on';
 const AUTO_OFF = 'off';
 
 /** 出了什么事：屏上那一句（`title`）+ 展开里那一句（`note`，两段由 `errNote` 给）。 */
+// Keep the message key in state so a persistent alert follows language changes.
 export type UpdateError = { title: string; note: ShortNote };
 
 export type UpdateState = {
@@ -101,6 +102,7 @@ export type UpdateOutcome =
  * （已经是最新 / 出了什么事），自动那一次不出声 —— 没人问，就不该吵。
  */
 export async function checkForUpdate(manual: boolean): Promise<UpdateOutcome> {
+  if (state.checking || state.downloading) return { status: 'skipped' };
   set({ checking: true, note: null, error: null });
   try {
     const { check } = await import('@tauri-apps/plugin-updater');
@@ -109,6 +111,8 @@ export async function checkForUpdate(manual: boolean): Promise<UpdateOutcome> {
       set({ checking: false, version: '', note: manual ? plainNote('已经是最新') : null });
       return { status: 'up-to-date' };
     }
+    // The next install checks anew; this metadata resource is not retained.
+    await update.close().catch(() => {});
     set({
       checking: false,
       version: update.version,
@@ -148,17 +152,27 @@ export function setAuto(on: boolean): void {
  * （插件源码里 `/R` 那一档），所以 `install()` 之后的那几行多半走不到。
  */
 export async function downloadAndInstall(): Promise<void> {
+  if (state.checking || state.downloading || state.version === '') return;
+  const confirmedVersion = state.version;
   set({ downloading: true, downloaded: 0, total: null, note: null, error: null });
+  let update: import('@tauri-apps/plugin-updater').Update | null = null;
   try {
     const { check } = await import('@tauri-apps/plugin-updater');
-    const update = await check();
+    update = await check();
     if (update === null) {
-      set({ downloading: false, note: plainNote('已经是最新') });
+      set({ downloading: false, version: '', note: plainNote('已经是最新') });
       return;
     }
-    // 重新问了一次，所以屏上那个版本号跟着这一次的走（两次之间发了新版的话，
-    // 装的就是屏上写着的那一个，不是一句过期的话）。
-    set({ version: update.version, current: update.currentVersion });
+    if (update.version !== confirmedVersion) {
+      set({
+        downloading: false,
+        version: update.version,
+        current: update.currentVersion,
+        note: plainNote('可用版本已变更', '请核对新版本号，再决定是否下载并安装。'),
+      });
+      return;
+    }
+    set({ current: update.currentVersion });
     let downloaded = 0;
     let total: number | null = null;
     await update.download((event) => {
@@ -174,6 +188,10 @@ export async function downloadAndInstall(): Promise<void> {
     // Windows hands off to its installer and restarts. Installers that return here need a manual restart.
     set({ downloading: false, version: '', note: plainNote('新版本已安装', '请退出后重新打开面板。') });
   } catch (e) {
-    set({ downloading: false, error: { title: '装新版本失败', note: errNote(e) } });
+    // 「正在安装新版本」是 install() 之前摆上的那一句；装失败时它必须一起撤掉，
+    // 否则（例如 macOS、Linux 下安装器写不进应用包）卡片上会同时亮着「正在安装」与「装失败」。
+    set({ downloading: false, note: null, error: { title: '装新版本失败', note: errNote(e) } });
+  } finally {
+    await update?.close().catch(() => {});
   }
 }

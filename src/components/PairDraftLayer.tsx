@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import { Alert, Input, Modal, Select, Space, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 
@@ -68,39 +69,35 @@ export function PairDraftLayer(props: {
       {/* `wrap={false}`：名字与那两个框在 560 宽里放不下时会各掉一行，读的人得自己找回配对的框
           （卡上那两格量到过同一件事，同一层里不留第二种排版）。 */}
       <Space size={4} wrap={false} style={{ width: '100%' }}>
-        <Select popupMatchSelectWidth={false} size="small" value={value.pick ?? undefined} placeholder="挑个起点" showSearch
-          aria-label={`${label}的起点`} style={{ minWidth: 168 }}
+        <Select popupMatchSelectWidth={false} size="small" value={value.pick ?? undefined} placeholder={t('挑个起点')} showSearch
+          aria-label={t('{0}的起点', label)} style={{ minWidth: 168 }}
           options={[
-            { label: '远端', options: refs.filter((r) => !r.isLocal).map((r) => ({ value: r.id, label: r.label })) },
-            { label: '本地', options: refs.filter((r) => r.isLocal).map((r) => ({ value: r.id, label: r.label })) },
+            { label: t('远端'), options: refs.filter((r) => !r.isLocal).map((r) => ({ value: r.id, label: r.label })) },
+            { label: t('本地'), options: refs.filter((r) => r.isLocal).map((r) => ({ value: r.id, label: r.label })) },
           ]}
           onChange={(id) => set({ pick: id, value: id })} />
-        <Input size="small" value={value.value} aria-label={label} className="fs-code"
-          placeholder="输入完整路径，或修改选中的起点" style={{ flex: 1 }}
+        <Input dir="ltr" size="small" value={value.value} aria-label={label} className="fs-code"
+          placeholder={t('输入完整路径，或修改选中的起点')} style={{ flex: 1 }}
           onChange={(e) => set({ pick: value.pick, value: e.target.value })} />
       </Space>
     </Space>
   );
 
   return (
-    <Modal open={props.open} width={560} title="添加位置配对" onCancel={props.onClose}
-      onOk={() => void submit()} okText="确认配对" cancelText="取消"
+    <Modal open={props.open} width={560} title={t('添加位置配对')} onCancel={props.onClose}
+      onOk={() => void submit()} okText={t('确认配对')} cancelText={t('取消')}
       okButtonProps={{ loading: busy }}>
       <Space orientation="vertical" size={8} style={{ width: '100%' }}>
-        <Typography.Text type="secondary" className="fs-note">
-          选两个位置即可。配对后，在「要做什么」选择操作和方向。单向同步需要一端是本地、另一端是远端。
-        </Typography.Text>
-        {row('这一侧', left, setLeft)}
-        {row('那一侧', right, setRight)}
+        <Typography.Text type="secondary" className="fs-note">{t('选两个位置即可。配对后，在「要做什么」选择操作和方向。单向同步需要一端是本地、另一端是远端。')}</Typography.Text>
+        {row(t('这一侧'), left, setLeft)}
+        {row(t('那一侧'), right, setRight)}
         {refsError && (
-          <Alert type="error" showIcon title="取那些位置失败" description={<NoteLine note={refsError} />} />
+          <Alert type="error" showIcon title={t('取那些位置失败')} description={<NoteLine note={refsError} />} />
         )}
         {error && (
-          <Alert type="error" showIcon title="没改成" description={<NoteLine note={error} />} />
+          <Alert type="error" showIcon title={t('没改成')} description={<NoteLine note={error} />} />
         )}
-        <Typography.Text type="secondary" className="fs-note">
-          新配对仅在本次打开期间可用。要保留它，请在配对页点「存成常用（写进配置）」。
-        </Typography.Text>
+        <Typography.Text type="secondary" className="fs-note">{t('新配对仅在本次打开期间可用。要保留它，请回到「文件任务」，在新建的那张卡上点「存成常用（写进配置）」。')}</Typography.Text>
       </Space>
     </Modal>
   );

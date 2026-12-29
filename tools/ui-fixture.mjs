@@ -91,7 +91,7 @@ function build(home, remoteName, bucket, opts) {
   // c：一次真的复制的两侧（文件多一些，好让"正在写同一棵树"那一句量得到）
   for (let i = 0; i < opts.bulk; i++) w(`${home}/local2/u${i}.webp`, b(16));
   for (let i = 0; i < opts.bulk; i += 2) w(B(`c/u${i}.webp`), b(16));
-  // del1 / delN：删这一个、删掉看到的 N 个
+  // del1 / delN：删这一个、删掉这一层看到的 N 个
   w(B('del1/keep.webp'), b(9));
   w(B('del1/drop.webp'), b(9));
   for (const n of ['d1.webp', 'd2.webp', 'd3.webp']) w(B('delN/' + n), b(9));
@@ -158,8 +158,8 @@ function build(home, remoteName, bucket, opts) {
     '',
     '[[job]]',
     'id = "fx-sync-c"',
-    '# 这一条与上面两条是**同一对位置**，只是模式不同：一张卡上于是有了「只补，不删」两格与',
-    '# 「让两边对齐（会删）」一格。每一档的选项自己就是一句完整的话，这一条就是让那件事量得出来的。',
+    '# 这一条与上面两条是**同一对位置**，只是模式不同：一张卡上于是有了「复制（保留目标多余文件）」两格与',
+    '# 「单向同步（删除目标多余文件）」一格。每一档的选项自己就是一句完整的话，这一条就是让那件事量得出来的。',
     'name = "封面修剪（会删，夹具）"',
     'kind = "sync"',
     `src = ${P('\\local2')}`,

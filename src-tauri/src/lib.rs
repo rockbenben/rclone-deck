@@ -113,7 +113,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_jobs,
-            // 「换一对位置」那两条：立一张只在内存里的卡、收起它（R93/R98）。
+            // 「添加位置配对」那两条：立一张只在内存里的卡、收起它（R93/R98）。
             // 它们不碰任何一棵树，所以不带 token；而**删除的入口一条都没多**——
             // 临时格实删走的还是下面那对 `preview_mirror` → `run_mirror`。
             commands::pair_draft,
@@ -133,6 +133,9 @@ pub fn run() {
             commands::preview_pane_image,
             commands::tail_log,
             commands::open_dir,
+            commands::open_project_homepage,
+            commands::list_local_folders,
+            commands::open_local_folder,
             // 浏览器读侧那一对：只列东西、不动东西，命令表里"能删的那一条"的形状一个字没变
             //（这张表由 `tests/commands_surface.rs` 逐字读，所以这里不许出现别的入口名）。
             commands::browser_remotes,

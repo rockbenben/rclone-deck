@@ -1,6 +1,7 @@
 /* 设计令牌（浅色）。值与 src/theme.ts 的 palette.light 一一对应 ——
    两边同值这件事由 DESIGN.md 记着，改的时候两处一起改。 */
 :root {
+  color-scheme: light;
   --canvas: #FAFAF7;
   --surface: #FFFFFF;
   --surface-muted: #F6F5F1;
@@ -35,7 +36,8 @@
 /* 深色这一档早已在真窗口量过对比度并上线（`theme.ts` 的 `DARK_IS_SHIPPED = true`）。
    下面这一块与 `theme.ts` 的 `dark` 那份同值：改一处必须改另一处 —— 那份拷贝关系是刻意的
    （组件库读令牌、CSS 读变量），但它**没有**证人比数值，漂了不会红，只能靠人。 */
-[data-theme="dark"] {
+:root[data-theme="dark"] {
+  color-scheme: dark;
   --canvas: #14161A;
   --surface: #1B1E24;
   --surface-muted: #23272F;
@@ -58,6 +60,11 @@
   --kind-warm: #E0A44A;
   --shadow-card: 0 1px 3px rgba(0, 0, 0, .4);
   --shadow-float: 0 6px 20px rgba(0, 0, 0, .55);
+}
+
+:root,
+:root .ant-table-wrapper .ant-table {
+  scrollbar-color: var(--ink-3) transparent;
 }
 
 html, body, #root { height: 100%; margin: 0; }
@@ -101,7 +108,7 @@ body { background: var(--canvas); color: var(--ink); font-family: "Segoe UI", "M
 .deck-log-path .log-ellipsis { min-width: 0; }
 .deck-log-path .ant-typography-copy { position: relative; flex: none; }
 .deck-log-path .ant-typography-copy::after { content: ''; position: absolute; inset: -5px -4px; }
-.deck-theme { flex: none; }
+.deck-theme, .deck-project { flex: none; }
 .deck-notice { padding-block: 10px 0; overflow-wrap: anywhere; }
 .route-node {
   display: grid;
@@ -116,6 +123,30 @@ body { background: var(--canvas); color: var(--ink); font-family: "Segoe UI", "M
 .deck-nav.ant-segmented { padding: 3px; }
 .deck-nav .ant-segmented-item-label { padding-inline: 13px; }
 .deck-nav .ant-segmented-item-selected { color: var(--link); }
+.local-folder-menu.ant-dropdown-menu {
+  max-width: min(480px, calc(100vw - 32px));
+  max-height: min(60vh, 440px);
+  overflow-y: auto;
+}
+.local-folder-path {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.local-folder-order {
+  max-height: 55vh;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.local-folder-order li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.local-folder-order li + li { border-top: 1px solid var(--hairline); }
 .deck-workspace {
   box-sizing: border-box;
   width: 100%;
@@ -169,6 +200,46 @@ body { background: var(--canvas); color: var(--ink); font-family: "Segoe UI", "M
 .task-name { font-size: 13px; overflow-wrap: anywhere; }
 .task-context-body { min-width: 0; overflow-wrap: anywhere; }
 .task-context-body .ant-table-wrapper { overflow: auto; }
+.run-result { display: grid; gap: 14px; min-width: 0; container-type: inline-size; }
+.run-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 1px;
+  border-radius: var(--r-ctl);
+  background: var(--hairline-strong);
+  overflow: hidden;
+}
+.run-metrics:has(> :nth-child(4)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container (max-width: 470px) {
+  .run-metrics:has(> :nth-child(4)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 280px) {
+  .run-metrics:has(> :nth-child(3)) { grid-template-columns: 1fr; }
+}
+.run-metrics > div { min-width: 0; padding: 10px 12px; background: var(--surface-muted); }
+.run-metrics dt, .run-route dt { color: var(--ink-2); font-size: 12.5px; }
+.run-metrics dd, .run-route dd { margin: 0; }
+.run-metrics dd { color: var(--ink-2); }
+.run-metrics strong {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--ink);
+}
+.run-route { margin: 0; border-block: 1px solid var(--hairline); }
+.run-route > div {
+  display: grid;
+  grid-template-columns: 3.5em minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px 2px;
+}
+.run-route > div + div { border-top: 1px solid var(--hairline); }
+.run-route dd, .run-files td { white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-files { display: grid; gap: 6px; }
+.run-files-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
 .workspace-empty {
   display: grid;
   justify-items: start;
@@ -211,6 +282,19 @@ body { background: var(--canvas); color: var(--ink); font-family: "Segoe UI", "M
 .browser-panes { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 14px; }
 .browser-pane { box-sizing: border-box; flex: 1 1 340px; min-width: 0; padding: 16px; }
 .browser-pane-heading { display: grid; gap: 4px; }
+.browser-file-pick {
+  border: 0;
+  padding: 0;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.browser-file-pick:hover { text-decoration: underline; }
+.browser-file-pick:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
 .browser-position.ant-select { width: 190px; max-width: 100%; }
 
 /* 卡面按钮上的图标：装饰，紧挨着动作名。**不靠 margin 拉开距离** —— 图标与名字之间
@@ -280,12 +364,18 @@ body { background: var(--canvas); color: var(--ink); font-family: "Segoe UI", "M
    两条都要压：`&[code]` 那种"自己就是 code"的形状与"嵌在 typography 里"的形状。 */
 code.ant-typography, .ant-typography code { font-size: 12px; line-height: 18px; }
 
-/* 「为什么？」那一类可点的小字：颜色取色板那一档（`--link`），不吃算法派生的链接色。
-   选择器带上类名是有意的：CSS-in-JS 注入的那条 `a { color }` 与裸写的同特异度，
-   谁后写谁赢 —— 一格的色不该由注入顺序决定。
-   那枚 `::after` 只补命中框（15px 高的一行字太薄，指尖点不准），不改任何视觉。 */
-.fs-caption a { color: var(--link); position: relative; }
-.fs-caption a::after { content: ''; position: absolute; inset: -4px -2px; }
+.note-toggle {
+  min-height: 24px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+.note-toggle:hover { text-decoration: underline; }
+.note-toggle:focus-visible { outline: 2px solid currentColor; }
 
 /* 白卡片：面板、栏、内容区共用同一层厚度。 */
 .surface { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow-card); }
@@ -371,4 +461,20 @@ code.ant-typography, .ant-typography code { font-size: 12px; line-height: 18px; 
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   direction: rtl; text-align: center; unicode-bidi: plaintext;
   color: var(--ink-3);
+}
+
+/* Language picker is always reachable, including when the backend configuration fails. */
+.deck-language { min-width: 112px; max-width: 170px; }
+.deck-tools { flex-wrap: wrap; }
+
+/* The surrounding workspace mirrors in RTL; file paths and protocol data do not. */
+[dir="rtl"] .fs-code, [dir="rtl"] .num, [dir="rtl"] .log-tail,
+[dir="rtl"] .path-line, [dir="rtl"] .route-direction,
+[dir="rtl"] .browser-file-pick, [dir="rtl"] .log-ellipsis,
+[dir="rtl"] .ant-breadcrumb { direction: ltr; unicode-bidi: isolate; }
+/* Ant Input applies its own RTL direction; respect the explicit field direction. */
+[dir="rtl"] input[dir="ltr"] { direction: ltr; unicode-bidi: isolate; text-align: left; }
+[dir="rtl"] input[dir="auto"] { direction: revert; }
+.deck-nav .ant-segmented-item-label, .task-context .ant-segmented-item-label {
+  white-space: normal; overflow-wrap: anywhere;
 }

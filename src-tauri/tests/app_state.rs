@@ -391,7 +391,7 @@ fn the_pair_key_is_one_per_position_pair_and_ignores_direction_and_kind() {
     let key_of = |id: &str| views.iter().find(|v| v.id == id)
         .unwrap_or_else(|| panic!("出厂少了 {id} 这一条")).pair_key.clone();
 
-    // 同一对位置的四条（只补，不删的两个方向 + 让两边对齐的两个方向）必须是同一个键。
+    // 同一对位置的四条（复制的两个方向 + 让两边对齐的两个方向）必须是同一个键。
     let first = key_of("r2-up");
     for id in ["r2-down", "r2-mirror-local-wins", "r2-mirror-remote-wins"] {
         assert_eq!(first, key_of(id),
@@ -488,7 +488,7 @@ fn the_pair_key_reaches_the_wire_under_that_name() {
 // 一条都不许跟着丢：
 //   ① 一对位置只并出一张卡；② 每一格最多装一条，而且说得出格子里站的是谁；
 //   ③ a 在前、b 在后**不随方向变**；④ 两侧同型时两面各自有标志；⑤ 对账不进配对卡。
-// 为什么"缺的那格必须真的缺"要在后台这一侧判：前端若把「只补，不删 / 让两边对齐」× 「a / b」写成固定矩阵，
+// 为什么"缺的那格必须真的缺"要在后台这一侧判：前端若把「复制 / 让两边对齐」× 「a / b」写成固定矩阵，
 // 少配一档的那对目录就会在框里给出一个**没有任务**的选项 —— 按下去动的是 undefined，比"N 条条目"更坏。
 // `ui-fixture` 那两套家永远四档齐全，前端测不出缺档，所以这一条只有纯函数配得上证人。
 
@@ -558,7 +558,7 @@ fn a_pair_with_only_one_mode_lists_only_that_mode() {
     assert!(v.a_is_local && !v.src_is_local,
         "a 的标志跟着这条任务的 src 走了（它该说的是 a 那一侧，不是这一条的 src）：{v:?}");
     assert_eq!(card_count(&views), 1);
-    // 「只补，不删」那两格不在清单里 = 「要做什么」那枚框里只出现「让两边对齐」那一档。
+    // 「复制」那两格不在清单里 = 「要做什么」那枚框里只出现「让两边对齐」那一档。
     assert_eq!(cell_tags(&views), ["sync:b=mir"], "{:?}", cell_tags(&views));
 }
 

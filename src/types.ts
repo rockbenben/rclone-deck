@@ -1,3 +1,4 @@
+import { t } from './i18n';
 export type JobKind = 'copy' | 'sync' | 'gate';
 
 /** 词表以 Rust 的 `src-tauri/src/config/jobs.rs` 里 `JobKind::word()` 为准（裁定 R56 item 2）——
@@ -5,15 +6,15 @@ export type JobKind = 'copy' | 'sync' | 'gate';
  *  分工：`copy`/`sync`/`gate` 这三个 token 是分支用的，不许跟着文案漂。
  *  R58：`prune` 这一档没有了——清理降级成只读盘点，删除只走 sync。 */
 export const KIND_LABEL: Record<JobKind, string> = {
-  copy: '复制',
-  sync: '单向同步（删除目标多余文件）',
+  get copy() { return t('复制'); },
+  get sync() { return t('单向同步（删除目标多余文件）'); },
   // 2026-10-09：`检查` → `对账`。这不是造新词，是**让孤立的归队**：`对账` 本来就是
   // 这一族在别处的说法（测试夹具那份清单的任务名 `ideahub 封面对账`、设置面「对账的那几条」、
   // 报错「闸门无从对账」——14 行代码都在用），只有这个词表和右列那一段写着「检查」。
   // 而右列已经有一段叫「差异」，两个都像"比一比"——分不清的那一处就是这么来的。
   // **动词用法不动**：`先检查 src 指向与 exclude 是否过宽` 那些是"去看一眼"的意思，
   // 换成「先对账」句子就不通。判据是**这个词在句子里当名词还是当动词**。
-  gate: '对账',
+  get gate() { return t('对账'); },
 };
 
 /** 盘点视图（「本地和云端差在哪」）对哪些任务有意义：**两侧一本地一远端**。
@@ -35,7 +36,7 @@ export function canInventory(job: JobView): boolean {
  *  卡面与右列四段共用这一个函数——那句"为什么点不动"以前在卡面里现编，
  *  右列那两颗按钮因此完全没受锁约束（点下去才吃到后台的拒绝）。 */
 export function runningHint(job: JobView): string | null {
-  return job.lockedBy === null ? null : `正在写这棵目录树：${job.lockedBy}`;
+  return job.lockedBy === null ? null : t('正在写这棵目录树：{0}', job.lockedBy);
 }
 
 /** 与 Rust 的 StatsView 逐字段对齐。rclone 那个「扫到了多少条」的计数不在这里，
@@ -65,7 +66,7 @@ export type TaskState =
   // `phase` 那一档说的是：列清单那一段一个东西都还没改，而「传输进行中，别关窗」
   // 在那段时间里是个善意的谎。`jobid` 跟着变成可空 —— 列举那一段还没有 rc 的 job 可指，
   // 填个 0 就是让下一个人拿它去轮询一个不存在的 job。
-  | { state: 'running'; phase: 'listing' | 'transferring'; jobid: number | null; stats: StatsView | null; dry_run: boolean }
+  | { state: 'running'; phase: 'listing' | 'transferring' | 'deleting'; jobid: number | null; stats: StatsView | null; dry_run: boolean }
   // `previewed` = 这次实删照着预览的那份清单有几个，由后台算好带出来，前端不许自己重算判定
   // （裁定 R66）。`null` 的意思是**这次不是走对齐确认进来的**（复制、或任何一次试跑），
   // 不是"预览了 0 个"——把 null 当 0 就是把"没人核对过"读成"核对过、没问题"。
@@ -88,7 +89,7 @@ export interface JobView {
   srcIsLocal: boolean;
   dstIsLocal: boolean;
   /** 这一条是不是**这一趟临时立起来**的那一张卡上的一格（裁定 R96/R93）。
-   *  界面上三处读它：那句"重开面板就没了"、「存成常用」、「删掉这张临时卡」。
+   *  界面上三处读它：那句「当前操作未保存，重开面板就没了」、「存成常用（写进配置）」、「移除临时操作」。
    *  判定在后台（`Runner::is_draft` 只认那张内存表）——编号前缀 `adhoc-` 是给日志文件名用的
    *  （出事时认得出哪张卡哪一格，R99），拿它当判据就是第二份口径，而猜错的方向是收掉一条真配置项。 */
   isDraft: boolean;
@@ -270,6 +271,8 @@ export interface BrowserEntry {
 
 /** 一句人话 + 可展开的细节。两段都由后台拼：界面只决定哪段先露出来，不许自己拆句（I5）。 */
 export interface ShortNote {
+  /** Frontend-authored explanatory details may be translated; native diagnostics stay verbatim. */
+  local?: true;
   short: string;
   detail: string;
 }
